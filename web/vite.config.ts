@@ -5,7 +5,7 @@ import react from "@vitejs/plugin-react";
  * Deployed as a GitHub Pages project site: https://realgysj-stack.github.io/elberto-shops/
  * `base` keeps every emitted asset path under /elberto-shops/.
  */
-const DEFAULT_API_BASE_URL = "https://elberto-shops.onrender.com";
+const DEFAULT_API_BASE_URL = "https://dropship-os.onrender.com";
 
 export default defineConfig(({ mode }) => {
   // Third argument "" loads every variable in .env files, not just VITE_-prefixed ones.

@@ -150,7 +150,7 @@ describe("middleware", () => {
   });
 
   it("308-redirects a storefront path to the Pages origin, keeping the query", () => {
-    const response = middleware(new NextRequest("https://elberto-shops.onrender.com/products/trail-hydration-bottle?ref=ad"));
+    const response = middleware(new NextRequest("https://dropship-os.onrender.com/products/trail-hydration-bottle?ref=ad"));
 
     expect(response.status).toBe(308);
     expect(response.headers.get("location")).toBe(
@@ -159,7 +159,7 @@ describe("middleware", () => {
   });
 
   it("redirects /cart and preserves the path", () => {
-    const response = middleware(new NextRequest("https://elberto-shops.onrender.com/cart"));
+    const response = middleware(new NextRequest("https://dropship-os.onrender.com/cart"));
 
     expect(response.status).toBe(308);
     expect(response.headers.get("location")).toBe("https://realgysj-stack.github.io/elberto-shops/cart");
@@ -167,11 +167,11 @@ describe("middleware", () => {
 
   it("passes /, /admin, /login, /api/* and /_next/* through untouched", () => {
     for (const url of [
-      "https://elberto-shops.onrender.com/",
-      "https://elberto-shops.onrender.com/admin",
-      "https://elberto-shops.onrender.com/login",
-      "https://elberto-shops.onrender.com/api/health",
-      "https://elberto-shops.onrender.com/_next/static/chunks/app.js",
+      "https://dropship-os.onrender.com/",
+      "https://dropship-os.onrender.com/admin",
+      "https://dropship-os.onrender.com/login",
+      "https://dropship-os.onrender.com/api/health",
+      "https://dropship-os.onrender.com/_next/static/chunks/app.js",
     ]) {
       const response = middleware(new NextRequest(url));
       expect(response.status, url).toBe(200);
@@ -181,7 +181,7 @@ describe("middleware", () => {
 
   it("uses STOREFRONT_URL when it is set", () => {
     process.env.STOREFRONT_URL = "https://shop.example.com/store/";
-    const response = middleware(new NextRequest("https://elberto-shops.onrender.com/checkout"));
+    const response = middleware(new NextRequest("https://dropship-os.onrender.com/checkout"));
 
     expect(response.headers.get("location")).toBe("https://shop.example.com/store/checkout");
   });
