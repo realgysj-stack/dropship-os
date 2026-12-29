@@ -114,10 +114,31 @@ export type CheckoutPayload = {
 export type CheckoutSuccess = { order: { number: string; totalCents: number; email: string }; cart: Cart };
 
 export type AssistantProduct = Product;
+
+export type AssistantAction = {
+  label: string;
+  kind: "prompt" | "link";
+  value: string;
+};
+
+export type AssistantHandoff = {
+  email: string;
+  subject: string;
+};
+
+export type AssistantHistoryMessage = {
+  role: "user" | "assistant";
+  text: string;
+};
+
 export type AssistantResponse = {
   reply: string;
   products: AssistantProduct[];
   suggestions: string[];
+  actions?: AssistantAction[];
+  intent?: string;
+  handoff?: AssistantHandoff | null;
+  source?: "rules" | "model";
 };
 
 export type ErrorPayload = {

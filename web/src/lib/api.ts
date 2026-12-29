@@ -1,4 +1,5 @@
 import type {
+  AssistantHistoryMessage,
   AssistantResponse,
   Cart,
   CartResponse,
@@ -229,9 +230,23 @@ export async function getOrder(number: string, email: string): Promise<OrderResp
   return request<OrderResponse>(`/api/orders/${encodeURIComponent(number)}?${params.toString()}`);
 }
 
-export async function askAssistant(message: string): Promise<AssistantResponse> {
+export type AskAssistantOptions = {
+  /** Prior turns, oldest first. The assistant uses these for follow-up questions. */
+  history?: AssistantHistoryMessage[];
+  /** Defaults to the visitor's cart token so cart questions resolve. */
+  cartToken?: string;
+  signal?: AbortSignal;
+};
+
+export async function askAssistant(message: string, options: AskAssistantOptions = {}): Promise<AssistantResponse> {
+  const body: { message: string; cartToken: string; history?: AssistantHistoryMessage[] } = {
+    message,
+    cartToken: options.cartToken ?? getCartToken(),
+  };
+  if (options.history && options.history.length > 0) body.history = options.history;
   return request<AssistantResponse>("/api/assistant", {
     method: "POST",
-    body: { message, cartToken: getCartToken() },
+    body,
+    signal: options.signal,
   });
 }
