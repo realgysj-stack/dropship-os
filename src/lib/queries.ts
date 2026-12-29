@@ -19,9 +19,16 @@ function parseJson<T>(value: unknown, fallback: T): T {
   try {
     const parsed = JSON.parse(value);
     return (parsed ?? fallback) as T;
-  } catch {
+  } catch (error) {
+    console.error("Stored JSON could not be parsed", { sample: value.slice(0, 120), error });
     return fallback;
   }
+}
+
+/** searchParams can arrive as an array when a query key is repeated; keep only the first string. */
+export function firstParam(value: unknown): string | undefined {
+  if (Array.isArray(value)) return typeof value[0] === "string" ? value[0] : undefined;
+  return typeof value === "string" ? value : undefined;
 }
 
 function mapVariant(row: Row): Variant {
@@ -81,9 +88,10 @@ export function listProducts(query: ProductQuery = {}): Product[] {
     clauses.push("LOWER(p.category) = LOWER(?)");
     params.push(query.category);
   }
-  if (query.search?.trim()) {
+  const searchTerm = typeof query.search === "string" ? query.search.trim() : "";
+  if (searchTerm) {
     clauses.push("(p.title LIKE ? OR p.subtitle LIKE ? OR p.description LIKE ? OR p.tags LIKE ?)");
-    const term = `%${query.search.trim()}%`;
+    const term = `%${searchTerm}%`;
     params.push(term, term, term, term);
   }
   const order =
@@ -337,8 +345,10 @@ export function getDashboard(): DashboardData {
 
   const lowStock = (
     database
-      .prepare("SELECT id, title, slug, inventory FROM products WHERE status = 'active' AND inventory < 50 ORDER BY inventory ASC LIMIT 5")
-      .all() as Row[]
+      .prepare(
+        "SELECT id, title, slug, inventory FROM products WHERE status = 'active' AND inventory < ? ORDER BY inventory ASC LIMIT 5",
+      )
+      .all(Number(getSettings().lowStockThreshold) || 25) as Row[]
   ).map((r) => ({ id: n(r.id), title: s(r.title), slug: s(r.slug), inventory: n(r.inventory) }));
 
   const supplierLoad = (
@@ -395,13 +405,16 @@ export function getDashboard(): DashboardData {
 /* ------------------------------ admin lists ---------------------------- */
 
 export function adminProducts(search?: string): (Product & { unitsSold: number })[] {
+  const term = typeof search === "string" ? search.trim() : "";
   const rows = db()
-    .prepare(
-      `${PRODUCT_SELECT} ${search?.trim() ? "WHERE p.title LIKE ?" : ""} ORDER BY p.updated_at DESC`,
-    )
-    .all(...(search?.trim() ? [`%${search.trim()}%`] : [])) as Row[];
+    .prepare(`${PRODUCT_SELECT} ${term ? "WHERE p.title LIKE ?" : ""} ORDER BY p.updated_at DESC`)
+    .all(...(term ? [`%${term}%`] : [])) as Row[];
   const sold = db()
-    .prepare("SELECT product_id, SUM(qty) AS units FROM order_items GROUP BY product_id")
+    .prepare(
+      `SELECT oi.product_id, SUM(oi.qty) AS units
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE o.status != 'cancelled' GROUP BY oi.product_id`,
+    )
     .all() as Row[];
   const soldMap = new Map(sold.map((r) => [n(r.product_id), n(r.units)]));
   return rows.map((row) => ({ ...mapProduct(row), unitsSold: soldMap.get(n(row.id)) ?? 0 }));

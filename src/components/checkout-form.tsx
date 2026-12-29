@@ -1,24 +1,12 @@
 "use client";
 
+import { COUNTRIES } from "@/lib/countries";
+
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { Lock } from "lucide-react";
 import { placeOrderAction, type CheckoutState } from "@/app/actions/shop";
 
-const COUNTRIES = [
-  ["US", "United States"],
-  ["GB", "United Kingdom"],
-  ["CA", "Canada"],
-  ["AU", "Australia"],
-  ["DE", "Germany"],
-  ["FR", "France"],
-  ["IT", "Italy"],
-  ["ES", "Spain"],
-  ["NL", "Netherlands"],
-  ["IE", "Ireland"],
-  ["JP", "Japan"],
-  ["IN", "India"],
-];
 
 function Field({
   name,

@@ -1,5 +1,5 @@
 import type { Database } from "better-sqlite3";
-import { hashPassword } from "./crypto";
+import { hashPassword, randomToken } from "./crypto";
 
 const U = (id: string, w = 1200) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=80`;
@@ -367,12 +367,27 @@ function ts(daysAgo: number, hour: number, minute: number): string {
 }
 
 /** Populate a fresh database with a realistic demo store. No-op if data exists. */
-export function seed(db: Database) {
+function minutesAgo(minutes: number): string {
+  return new Date(Date.now() - minutes * 60000).toISOString().replace("T", " ").slice(0, 19);
+}
+
+function seedInner(db: Database) {
   const existing = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   if (existing.n > 0) return;
+  const suppliers = db.prepare("SELECT COUNT(*) AS n FROM suppliers").get() as { n: number };
+  if (suppliers.n > 0) {
+    // A half-seeded database: reseeding would collide on supplier slugs, so stop loudly instead of crashing every request.
+    console.error("Database has suppliers but no products; run npm run db:reset to rebuild the demo store.", { suppliers: suppliers.n });
+    return;
+  }
 
-  const adminEmail = process.env.ADMIN_EMAIL || "admin@northwindsupply.com";
-  const adminPassword = process.env.ADMIN_PASSWORD || "ChangeMe123!";
+  const adminEmail = process.env.ADMIN_EMAIL?.trim() || "admin@northwindsupply.com";
+  const envPassword = process.env.ADMIN_PASSWORD?.trim();
+  const isProduction = process.env.NODE_ENV === "production";
+  const adminPassword = envPassword || (isProduction ? randomToken(18) : "ChangeMe123!");
+  if (isProduction && !envPassword) {
+    console.warn("ADMIN_PASSWORD was not set. Generated a one-off owner password for", adminEmail, ":", adminPassword);
+  }
   db.prepare("INSERT OR IGNORE INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'owner')").run(
     adminEmail,
     "Store Owner",
@@ -582,8 +597,8 @@ export function seed(db: Database) {
 
   // Activity feed
   const insertEvent = db.prepare("INSERT INTO events (type, message, meta, created_at) VALUES (?, ?, ?, ?)");
-  insertEvent.run("supplier", "Zendrop US Fulfilment synced 412 inventory levels", "{}", ts(0, 9, 12));
-  insertEvent.run("order", "3 orders auto-routed to Aurora Electronics", "{}", ts(0, 8, 40));
+  insertEvent.run("supplier", "Zendrop US Fulfilment synced 412 inventory levels", "{}", minutesAgo(48));
+  insertEvent.run("order", "3 orders auto-routed to Aurora Electronics", "{}", minutesAgo(25));
   insertEvent.run("alert", "Pulse Mini Earbuds below reorder point", JSON.stringify({ severity: "warning" }), ts(1, 17, 5));
   insertEvent.run("pricing", "Markup rule applied to 8 imported products", "{}", ts(2, 11, 30));
   insertEvent.run("supplier", "EU Wellness Collective API key verified", "{}", ts(3, 14, 2));
@@ -592,8 +607,8 @@ export function seed(db: Database) {
     "store",
     JSON.stringify({
       storeName: process.env.NEXT_PUBLIC_STORE_NAME || "Northwind Supply",
-      supportEmail: "support@northwindsupply.com",
-      currency: "USD",
+      supportEmail: process.env.NEXT_PUBLIC_STORE_SUPPORT_EMAIL?.trim() || "support@northwindsupply.com",
+      currency: process.env.NEXT_PUBLIC_STORE_CURRENCY?.trim() || "USD",
       defaultMarkup: 2.6,
       freeShippingThreshold: 7500,
       lowStockThreshold: 25,
@@ -602,4 +617,9 @@ export function seed(db: Database) {
       taxRate: 8,
     }),
   );
+}
+
+/** Seed runs as one transaction so a failure can never leave a half-built store behind. */
+export function seed(db: Database) {
+  db.transaction(() => seedInner(db))();
 }

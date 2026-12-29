@@ -13,7 +13,7 @@ export default async function CartPage({
 }) {
   const params = await searchParams;
   const cart = await cartTotals();
-  const freeShippingGap = Math.max(0, 7500 - (cart.subtotal - cart.discount));
+  const freeShippingGap = Math.max(0, cart.freeShippingThreshold - (cart.subtotal - cart.discount));
 
   if (cart.lines.length === 0) {
     return (

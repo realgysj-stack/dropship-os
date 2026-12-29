@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "./db";
-import { randomToken, verifyPassword } from "./crypto";
+import { hashPassword, randomToken, verifyPassword } from "./crypto";
 
 export const SESSION_COOKIE = "dos_session";
 const SESSION_DAYS = 7;
@@ -12,6 +12,11 @@ type Attempt = { count: number; first: number };
 const attempts = new Map<string, Attempt>();
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
+const MAX_KEYS = 5000;
+
+// Verified against a throwaway hash when the account does not exist, so login timing
+// cannot be used to discover which emails have accounts.
+const DUMMY_HASH = hashPassword("timing-equaliser-not-a-real-password");
 
 function throttled(key: string): boolean {
   const entry = attempts.get(key);
@@ -24,6 +29,7 @@ function throttled(key: string): boolean {
 }
 
 function recordFailure(key: string) {
+  if (attempts.size > MAX_KEYS) attempts.clear();
   const entry = attempts.get(key);
   if (!entry || Date.now() - entry.first > WINDOW_MS) {
     attempts.set(key, { count: 1, first: Date.now() });
@@ -35,16 +41,27 @@ function recordFailure(key: string) {
 export async function login(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
   const key = email.trim().toLowerCase();
   if (!key || !password) return { ok: false, error: "Email and password are required." };
-  if (throttled(key)) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
+  const limited = throttled(key);
 
   const row = db().prepare("SELECT id, email, name, role, password_hash FROM users WHERE LOWER(email) = ?").get(key) as
     | { id: number; email: string; name: string; role: string; password_hash: string }
     | undefined;
 
-  if (!row || !verifyPassword(password, row.password_hash)) {
-    recordFailure(key);
-    return { ok: false, error: "Those credentials don't match an account." };
+  // Always do the hashing work, and always let a correct password through: a third party
+  // hammering wrong passwords must never be able to lock the real owner out.
+  let passwordOk = false;
+  if (row) {
+    passwordOk = verifyPassword(password, row.password_hash);
+  } else {
+    verifyPassword(password, DUMMY_HASH);
   }
+
+  if (!passwordOk) {
+    recordFailure(key);
+    return { ok: false, error: limited ? "Too many attempts. Try again in a few minutes." : "Those credentials don't match an account." };
+  }
+
+  if (!row) return { ok: false, error: "Those credentials don't match an account." };
 
   attempts.delete(key);
   const token = randomToken();

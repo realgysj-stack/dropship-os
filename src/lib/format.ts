@@ -3,7 +3,6 @@ export function money(cents: number, currency = "USD"): string {
     style: "currency",
     currency,
     minimumFractionDigits: Number.isInteger(cents / 100) ? 0 : 2,
-    maximumFractionDigits: 2,
   }).format(cents / 100);
 }
 
@@ -11,8 +10,6 @@ export function moneyExact(cents: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
   }).format(cents / 100);
 }
 
@@ -27,13 +24,19 @@ export function percent(n: number, digits = 1): string {
 export function dateShort(value: string): string {
   const d = new Date(value.replace(" ", "T") + "Z");
   if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 export function dateTime(value: string): string {
   const d = new Date(value.replace(" ", "T") + "Z");
   if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return d.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
 }
 
 export function relativeTime(value: string): string {

@@ -6,7 +6,7 @@ import path from "node:path";
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dropship-test-"));
 process.env.DATABASE_PATH = path.join(tmpDir, "test.db");
 
-const { quote, evaluateDiscount } = await import("@/lib/pricing");
+const { quote, evaluateDiscount, totalsFor } = await import("@/lib/pricing");
 const { db } = await import("@/lib/db");
 
 describe("shipping quote", () => {
@@ -75,9 +75,29 @@ describe("discount evaluation", () => {
     expect(evaluateDiscount("USED", 10000).amount).toBe(0);
   });
 
-  it("covers shipping when the code type is shipping", () => {
+  it("waives shipping without discounting the merchandise subtotal", () => {
     db().prepare("INSERT INTO discounts (code, type, value, min_subtotal_cents, active) VALUES ('SHIP', 'shipping', 1, 0, 1)").run();
     const result = evaluateDiscount("SHIP", 5000);
-    expect(result.amount).toBe(695);
+    expect(result.amount).toBe(0);
+    expect(result.kind).toBe("shipping");
+    // The shipping line is what disappears; the taxable merchandise base stays at 5000.
+    const totals = totalsFor(5000, result);
+    expect(totals.shipping).toBe(0);
+    expect(totals.tax).toBe(400);
+    expect(totals.total).toBe(5400);
+  });
+
+  it("never lets a discount push the total above the undiscounted total", () => {
+    db().prepare("INSERT INTO discounts (code, type, value, min_subtotal_cents, active) VALUES ('SMALL', 'percent', 2, 0, 1)").run();
+    const plain = totalsFor(7600, evaluateDiscount(null, 7600));
+    const discounted = totalsFor(7600, evaluateDiscount("SMALL", 7600));
+    expect(discounted.total).toBeLessThan(plain.total);
+    expect(discounted.shipping).toBe(0);
+  });
+
+  it("clamps a percent discount to the subtotal", () => {
+    db().prepare("DELETE FROM discounts WHERE code = 'BOOM'").run();
+    db().prepare("INSERT INTO discounts (code, type, value, min_subtotal_cents, active) VALUES ('BOOM', 'percent', 150, 0, 1)").run();
+    expect(evaluateDiscount("BOOM", 10000).amount).toBe(10000);
   });
 });

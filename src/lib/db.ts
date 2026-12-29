@@ -14,14 +14,21 @@ function resolveDbPath(): string {
 
 function open(): Database.Database {
   const file = resolveDbPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const database = new Database(file);
-  database.pragma("journal_mode = WAL");
-  database.pragma("foreign_keys = ON");
-  database.pragma("busy_timeout = 5000");
-  database.exec(SCHEMA_SQL);
-  seed(database);
-  return database;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const database = new Database(file);
+    database.pragma("journal_mode = WAL");
+    database.pragma("foreign_keys = ON");
+    database.pragma("busy_timeout = 5000");
+    database.exec(SCHEMA_SQL);
+    seed(database);
+    return database;
+  } catch (error) {
+    // Turn an unusable data directory or corrupt file into one actionable line instead of
+    // an unexplained 500 on every request.
+    console.error("Database could not be opened", { path: file, error });
+    throw error;
+  }
 }
 
 /** Shared SQLite handle. Reused across hot reloads in development. */
