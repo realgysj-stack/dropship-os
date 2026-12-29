@@ -350,6 +350,16 @@ export default function SetupPage() {
         </p>
       </div>
 
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e6e4dd] bg-white px-4 py-3">
+        <p className="text-[12px] leading-relaxed text-muted">
+          Ready to put real keys in? Connect payments, a supplier, email and the assistant in one place, or follow the walkthrough.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <a href="/admin/integrations" className="btn btn-dark btn-sm">Add API keys &amp; links</a>
+          <a href="/admin/guide" className="btn btn-outline btn-sm">Open the tutorial</a>
+        </div>
+      </div>
+
       <section aria-labelledby="readiness-heading" className="admin-card mt-5 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>

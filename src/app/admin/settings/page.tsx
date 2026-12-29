@@ -25,9 +25,15 @@ export default function SettingsPage() {
           <li>• Stripe keys for live card payments — until then, checkout records orders without charging a card.</li>
           <li>• A supplier API key (CJ, Zendrop, Spocket or AliExpress) to transmit real purchase orders.</li>
           <li>• Resend or SMTP credentials for transactional email and tracking notifications.</li>
+          <li>• An OpenAI-compatible key to switch the storefront assistant from rules to a live model.</li>
           <li>• Object storage for product image uploads — paste URLs for now.</li>
         </ul>
-        <p className="mt-3">Each of these is read from environment variables documented in <code className="rounded bg-paper-2 px-1">.env.example</code>.</p>
+        <p className="mt-3">
+          Add each one on the <a className="underline decoration-line-strong underline-offset-2 hover:decoration-ink" href="/admin/integrations">Integrations page</a>,
+          where it is encrypted, tested against the vendor and never shown again in full. The
+          <a className="ml-1 underline decoration-line-strong underline-offset-2 hover:decoration-ink" href="/admin/guide">tutorial</a>
+          walks through getting each key. Environment variables still work and win over stored values.
+        </p>
       </div>
 
       {process.env.NODE_ENV !== "production" ? (

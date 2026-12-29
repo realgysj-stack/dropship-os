@@ -1,6 +1,7 @@
 import { db } from "./db";
-import { getCartLines, getCategories, getSettings, listProducts } from "./queries";
+import { getCartLines, getCategories, getOrderByNumber, getSettings, listProducts } from "./queries";
 import type { CartLine, Product } from "./types";
+import { catalogueForModel, composeModelReply, intentIsModelEligible } from "./assistant-model";
 
 /**
  * Deterministic shopping assistant. Language understanding is keyword + rule based on purpose:
@@ -23,15 +24,38 @@ export type AssistantProduct = {
   badge: string | null;
 };
 
+/** A follow-up button. `prompt` resends text; `link` navigates. */
+export type AssistantAction = {
+  label: string;
+  kind: "prompt" | "link";
+  /** Text to send for `prompt`, or a storefront path for `link`. */
+  value: string;
+};
+
 export type AssistantReply = {
   reply: string;
   products: AssistantProduct[];
   suggestions: string[];
+  /** Structured follow-ups for the redesigned storefront UI. Optional for back-compat. */
+  actions?: AssistantAction[];
+  /** Detected intent, useful for analytics and UI affordances. */
+  intent?: Intent;
+  /** Set when the shopper should be handed to a human. */
+  handoff?: { email: string; subject: string } | null;
+  /** Which layer produced the answer. */
+  source?: "rules" | "model";
+};
+
+export type AssistantTurn = {
+  role: "user" | "assistant";
+  text: string;
 };
 
 export type AssistantInput = {
   message: string;
   cartToken?: string | null;
+  /** Recent turns, oldest first. Used to resolve follow-ups like "cheaper" or "the second one". */
+  history?: AssistantTurn[];
 };
 
 export type Intent =
@@ -44,6 +68,10 @@ export type Intent =
   | "discount"
   | "price_stock"
   | "recommend"
+  | "compare"
+  | "order_lookup"
+  | "human"
+  | "identity"
   | "search";
 
 /* ------------------------------- formatting ------------------------------ */
@@ -132,6 +160,10 @@ const SHIPPING = /\b(ship|ships|shipping|delivery|deliver|delivered|dispatch|dis
 const DISCOUNT = /\b(discount|discounts|coupon|coupons|promo|promotion|voucher|code|sale)\b/;
 const PRICE_STOCK = /\b(price|priced|cost|costs|how much|in stock|stock|stocked|stock levels|available|availability|inventory|how many)\b/;
 const RECOMMEND = /\b(best|top|recommend|recommended|recommendation|popular|favourite|favorite|highest rated|top rated|suggest)\b/;
+const COMPARE = /\b(compare|comparison|difference between|versus|vs\.?)\b/;
+const HUMAN = /\b(human|real person|live agent|speak to someone|talk to someone|support team|complaint|complain|manager)\b/;
+const IDENTITY = /\b(are you (?:a )?(?:bot|robot|human|ai|real)|who are you|what are you)\b/;
+const ORDER_NUMBER = /\bNW-?\d{4,6}\b/i;
 
 export function detectIntent(message: string): Intent {
   const text = message.toLowerCase().trim();
@@ -139,12 +171,17 @@ export function detectIntent(message: string): Intent {
 
   if (GREETING.test(text) && words <= 4) return "greeting";
   if (THANKS.test(text) && words <= 6) return "thanks";
+  if (IDENTITY.test(text)) return "identity";
+  if (HUMAN.test(text)) return "human";
+  if (ORDER_NUMBER.test(message) || (words <= 12 && /\border\b/.test(text) && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(message)))
+    return "order_lookup";
   if (CART.test(text)) return "cart";
   if (ORDER_TRACKING.test(text)) return "order_tracking";
   if (RETURNS.test(text)) return "returns";
   if (SHIPPING.test(text)) return "shipping";
   if (DISCOUNT.test(text)) return "discount";
   if (PRICE_STOCK.test(text)) return "price_stock";
+  if (COMPARE.test(text) && words <= 24) return "compare";
   if (RECOMMEND.test(text)) return "recommend";
   return "search";
 }
@@ -381,12 +418,85 @@ export function cartLinesForToken(token: string | null | undefined): { cartId: n
   if (!row) return null;
   return { cartId: row.id, lines: getCartLines(row.id) };
 }
+/* -------------------------------- context -------------------------------- */
+
+/**
+ * Follow-ups like "cheaper" or "show me more" only make sense against the previous turn, so
+ * the engine re-reads the shopper's last request instead of treating every message as new.
+ * Only content words are reused; the old assistant reply is never trusted as a source of facts.
+ */
+export type ConversationContext = {
+  keywords: string[];
+  category: string | null;
+  maxPriceCents: number | null;
+  /** Products the last assistant turn actually showed, in order. */
+  shown: Product[];
+};
+
+const CHEAPER = /^(?:anything )?(?:cheaper|more affordable|less expensive|lower budget)|something cheaper|cheaper option/;
+const MORE_LIKE = /\b(more like (?:that|this|it)|similar|others like|anything else|show me more|more options|keep looking)\b/;
+const ORDINAL = /\b(first|second|third|1st|2nd|3rd)\b/;
+
+function ordinalIndex(message: string): number | null {
+  const match = message.toLowerCase().match(ORDINAL);
+  if (!match) return null;
+  const word = match[1];
+  if (word === "first" || word === "1st") return 0;
+  if (word === "second" || word === "2nd") return 1;
+  return 2;
+}
+
+/** Rebuild what the shopper was last looking for, from the transcript. */
+export function buildContext(history: AssistantTurn[] | undefined, products: Product[]): ConversationContext | null {
+  if (!history || history.length === 0) return null;
+
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const turn = history[index];
+    if (turn.role !== "user") continue;
+    const keywords = extractKeywords(turn.text);
+    const category = categoryHint(keywords);
+    const maxPrice = parseBudgetCents(turn.text);
+    if (keywords.length === 0 && category == null && maxPrice == null) continue;
+
+    // The products shown immediately after that question, when the transcript still has them.
+    const reply = history[index + 1];
+    let shown: Product[] = [];
+    if (reply && reply.role === "assistant") {
+      for (const product of products) {
+        if (reply.text.toLowerCase().includes(product.title.toLowerCase())) shown.push(product);
+      }
+    }
+    return { keywords, category, maxPriceCents: maxPrice, shown };
+  }
+  return null;
+}
+
+/* -------------------------------- replies -------------------------------- */
+
+function actionsLink(label: string, value: string): AssistantAction {
+  return { label, kind: "link", value };
+}
+
+function actionsPrompt(label: string, value: string): AssistantAction {
+  return { label, kind: "prompt", value };
+}
+
+/** Two or three follow-ups, which is what the widget renders and the tests assert. */
+function suggestionsFor(...items: string[]): string[] {
+  return items.filter((item) => item.trim().length > 0).slice(0, 3);
+}
+
+const SUPPORT_ACTIONS = (email: string): AssistantAction[] => [actionsLink("Email support", `mailto:${email}`)];
 
 /* --------------------------------- engine -------------------------------- */
 
 /**
- * Answer one shopper message. Reads the catalogue, categories, settings and (optionally) the cart,
- * then delegates to pure helpers. Never more than a handful of queries.
+ * Answer one shopper message from the store's own data.
+ *
+ * The engine is deterministic on purpose: every price, stock level and policy it states comes
+ * from a database read or a constant that mirrors the policy pages, so it cannot invent an
+ * offer. A configured language model is layered on top by `answerAssistantSmart`, and any
+ * failure there falls back to this answer.
  */
 export function answerAssistant(input: AssistantInput): AssistantReply {
   const message = (input.message ?? "").trim();
@@ -398,32 +508,80 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   const products = listProducts();
   const categories = getCategories();
   const settings = getSettings();
+  const context = buildContext(input.history, products);
 
-  const empty = (reply: string, suggestions: string[]): AssistantReply => ({ reply, products: [], suggestions });
+  const empty = (
+    reply: string,
+    suggestions: string[],
+    options: { actions?: AssistantAction[]; handoff?: AssistantReply["handoff"] } = {},
+  ): AssistantReply => ({
+    reply,
+    products: [],
+    suggestions,
+    actions: options.actions ?? [],
+    handoff: options.handoff ?? null,
+    intent,
+    source: "rules",
+  });
 
   if (intent === "greeting") {
+    const stockCount = products.filter((product) => product.inventory > 0).length;
+    const topPick = bestRated(products.filter((product) => product.inventory > 0), 1)[0];
+    const shelves = categoryList(categories);
+    const pickLine = topPick
+      ? ` If you want a starting point, ${topPick.title} is our best-rated piece at ${dollars(topPick.price)}.`
+      : "";
     return empty(
-      `Hi, I'm the ${settings.storeName} shopping assistant. I can find products, check prices and stock, or explain shipping and returns. What are you looking for?`,
-      ["Headphones under $100", "Best rated products", "What's in my cart"],
+      `Hi, welcome to ${settings.storeName}. I can search the ${stockCount} products we have in stock, check a price or size, explain shipping and returns, or look up an order. We currently carry ${shelves}.${pickLine}`,
+      suggestionsFor("Best rated products", "What ships free?", "Track my order"),
+      {
+        actions: [actionsPrompt("Find a gift", "Help me find a gift"), actionsLink("Browse everything", "/products")],
+      },
     );
   }
 
   if (intent === "thanks") {
-    return empty("Happy to help. Anything else you'd like to look at?", DEFAULT_SUGGESTIONS);
+    return empty("Happy to help. Anything else you'd like to look at?", DEFAULT_SUGGESTIONS, {
+      actions: [actionsLink("Keep shopping", "/products")],
+    });
+  }
+
+  if (intent === "identity") {
+    return empty(
+      `I'm ${settings.storeName}'s shopping assistant. I answer from this store's own catalogue and policies — I can't browse the wider web, and I won't guess at a price or a delivery date I don't have. For anything I can't resolve, ${settings.supportEmail} reaches a person.`,
+      suggestionsFor("What can you do?", "Shipping details", "Returns policy"),
+      { handoff: { email: settings.supportEmail, subject: "Question from the shop assistant" }, actions: SUPPORT_ACTIONS(settings.supportEmail) },
+    );
+  }
+
+  if (intent === "human") {
+    return empty(
+      `Of course — I'll hand you to a person. Email ${settings.supportEmail} with your order number if you have one, and the team will pick it up. If it's about a damaged or wrong item, a photo helps them sort it in one reply.`,
+      suggestionsFor("Returns policy", "Shipping details", "Track my order"),
+      {
+        handoff: { email: settings.supportEmail, subject: "Support request" },
+        actions: SUPPORT_ACTIONS(settings.supportEmail),
+      },
+    );
   }
 
   if (intent === "shipping") {
     const threshold = dollars(settings.freeShippingThreshold);
     return empty(
       `US orders usually arrive in 3-5 business days, UK and EU in 4-8, and the rest of the world in 6-12. Standard shipping is free over ${threshold}, otherwise it's a flat $6.95, and you'll get a tracking number by email when the supplier dispatches.`,
-      ["Returns policy", "What's in my cart", "Best rated products"],
+      suggestionsFor("Returns policy", "What's in my cart", "Best rated products"),
+      { actions: [actionsLink("Read the shipping policy", "/policies/shipping")] },
     );
   }
 
   if (intent === "returns") {
     return empty(
       `You can return any unused item in its original packaging within 30 days of delivery for a full refund or exchange, though opened personal care and final-sale items are excluded. Email ${settings.supportEmail} with your order number and we'll get a prepaid label to you within one business day.`,
-      ["Shipping times", "What's in my cart", "Best rated products"],
+      suggestionsFor("Shipping times", "What's in my cart", "Best rated products"),
+      {
+        actions: [actionsLink("Read the returns policy", "/policies/returns")],
+        handoff: { email: settings.supportEmail, subject: "Return request" },
+      },
     );
   }
 
@@ -431,14 +589,63 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     return empty(
       "You can enter a discount code in the cart or at checkout, and the cart will tell you if a code has expired, needs a higher spend or has been fully redeemed. If a valid code still won't apply, email " +
         `${settings.supportEmail} and we'll sort it out.`,
-      ["What's in my cart", "Shipping details", "Best rated products"],
+      suggestionsFor("What's in my cart", "Shipping details", "Best rated products"),
+      { actions: [actionsLink("Open my cart", "/cart")] },
     );
   }
 
   if (intent === "order_tracking") {
     return empty(
-      "You can track any order from the Track order page using your order number and the email you checked out with. Your tracking number is also emailed as soon as the supplier dispatches.",
-      ["Shipping times", "Returns policy", "What's in my cart"],
+      "You can track any order from the Track order page using your order number and the email you checked out with. Your tracking number is also emailed as soon as the supplier dispatches. If you paste the order number here with that email, I can check its status for you.",
+      suggestionsFor("Shipping times", "Returns policy", "What's in my cart"),
+      { actions: [actionsLink("Track an order", "/track")] },
+    );
+  }
+
+  if (intent === "order_lookup") {
+    const number = message.match(/\bNW-?\d{4,6}\b/i)?.[0]?.toUpperCase().replace(/^NW(?=\d)/, "NW-");
+    const email = message.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0];
+    if (!number) {
+      return empty(
+        "I can look that up — send me the order number (it starts with NW-) and the email address you used at checkout, and I'll tell you where it is.",
+        suggestionsFor("Track an order", "Shipping times", "Returns policy"),
+        { actions: [actionsLink("Track an order", "/track")] },
+      );
+    }
+    if (!email) {
+      return empty(
+        `I found the order number ${number}. To protect your details I also need the email address used at checkout — send both together and I'll check the status.`,
+        suggestionsFor("Track an order", "Shipping times", "Returns policy"),
+        { actions: [actionsLink("Track an order", "/track")] },
+      );
+    }
+    const order = getOrderByNumber(number, email);
+    if (!order) {
+      return empty(
+        `I couldn't match ${number} with that email. Check the order number on your confirmation email and use the same address you checked out with — or track it from the Track order page.`,
+        suggestionsFor("Track an order", "Returns policy", "Shipping times"),
+        {
+          actions: [actionsLink("Track an order", "/track")],
+          handoff: { email: settings.supportEmail, subject: `Order ${number}` },
+        },
+      );
+    }
+    const placed = order.createdAt ? new Date(order.createdAt.replace(" ", "T") + "Z") : null;
+    const when = placed && !Number.isNaN(placed.getTime())
+      ? placed.toLocaleDateString("en-GB", { day: "numeric", month: "long" })
+      : null;
+    const itemCount = order.items.reduce((sum, item) => sum + item.qty, 0);
+    const status = order.status.replace(/_/g, " ");
+    const tracking = order.trackingNumber
+      ? ` It's with ${order.carrier ?? "the carrier"} under tracking number ${order.trackingNumber}.`
+      : " No tracking number is attached yet — that arrives by email as soon as the supplier dispatches.";
+    return empty(
+      `Order ${order.number}${when ? `, placed ${when}` : ""}: ${count(itemCount, "item", "items")} totalling ${dollars(order.total)}. The status is ${status}.${tracking}`,
+      suggestionsFor("Returns policy", "Shipping times", "Email support"),
+      {
+        actions: [actionsLink("Open order tracking", "/track")],
+        handoff: { email: settings.supportEmail, subject: `Order ${order.number}` },
+      },
     );
   }
 
@@ -447,24 +654,23 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     if (!input.cartToken) {
       return empty(
         "I can't see a cart without a cart token, so add something from a product page and ask me again. I can still help you find products or explain shipping and returns.",
-        ["Best rated products", "Anything under $50?", "Shipping details"],
+        suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"),
+        { actions: [actionsLink("Browse products", "/products")] },
       );
     }
     if (!cart || cart.lines.length === 0) {
-      return empty("Your cart is empty right now. Want me to suggest something to start with?", [
-        "Best rated products",
-        "Anything under $50?",
-        "Shipping details",
-      ]);
+      return empty("Your cart is empty right now. Want me to suggest something to start with?", suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"), {
+        actions: [actionsLink("Browse products", "/products")],
+      });
     }
     const quantity = cart.lines.reduce((sum, line) => sum + line.qty, 0);
     const subtotal = cart.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0);
-    const shown = cart.lines.slice(0, 3).map((line) => {
+    const shownLines = cart.lines.slice(0, 3).map((line) => {
       const variant = line.variantName ? ` (${line.variantName})` : "";
       return `${line.title}${variant} x${line.qty} (${dollars(line.unitPrice * line.qty)})`;
     });
-    const more = cart.lines.length - shown.length;
-    const itemText = more > 0 ? `${listJoin(shown)} and ${count(more, "more line", "more lines")}` : listJoin(shown);
+    const more = cart.lines.length - shownLines.length;
+    const itemText = more > 0 ? `${listJoin(shownLines)} and ${count(more, "more line", "more lines")}` : listJoin(shownLines);
     const shipping =
       subtotal >= settings.freeShippingThreshold
         ? "That qualifies for free standard shipping."
@@ -479,7 +685,11 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     return {
       reply: `Your cart has ${count(quantity, "item", "items")}: ${itemText}. Subtotal is ${dollars(subtotal)}, with ${settings.taxRate}% sales tax added at checkout. ${shipping}`,
       products: cartProducts.slice(0, 3),
-      suggestions: ["Best rated products", "Anything under $50?", "Shipping details"],
+      suggestions: suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"),
+      actions: [actionsLink("Open my cart", "/cart"), actionsPrompt("Anything cheaper?", "Anything cheaper?")],
+      handoff: null,
+      intent,
+      source: "rules",
     };
   }
 
@@ -490,6 +700,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       return empty(
         `I can't find ${label} in our catalogue, so we don't stock it. We do carry ${categoryList(categories)}.`,
         categorySuggestions(categories),
+        { actions: [actionsLink("Browse everything", "/products")] },
       );
     }
     const product = matches[0];
@@ -502,8 +713,91 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     return {
       reply: `${product.title}: ${pricePhrase(product)}, ${availability}.`,
       products: [toAssistantProduct(product)],
-      suggestions: ["Show similar products", "How long is shipping?", "Returns policy"],
+      suggestions: suggestionsFor("Show similar products", "How long is shipping?", "Returns policy"),
+      actions: [actionsLink(`View ${product.title}`, `/products/${product.slug}`), actionsPrompt("Show similar products", `More like ${product.title}`)],
+      handoff: null,
+      intent,
+      source: "rules",
     };
+  }
+
+  if (intent === "compare") {
+    const candidates = rankProducts(products, { keywords, category: hint, maxPriceCents: maxPrice, limit: 2 });
+    if (candidates.length < 2) {
+      return empty(
+        "Tell me the two products you'd like compared — for example \"compare the Aurora headphones and the Meridian watch\" — and I'll line up price, rating and stock.",
+        suggestionsFor("Best rated products", "Anything under $100?", "Shipping details"),
+        { actions: [actionsLink("Browse products", "/products")] },
+      );
+    }
+    const [first, second] = candidates;
+    const cheaper = first.price <= second.price ? first : second;
+    const pricier = cheaper === first ? second : first;
+    const difference = pricier.price - cheaper.price;
+    const betterRated = first.rating >= second.rating ? first : second;
+    const stockLine = (product: Product) =>
+      product.inventory <= 0 ? "out of stock" : product.inventory < 10 ? `${product.inventory} left` : "in stock";
+    return {
+      reply: `${first.title} is ${dollars(first.price)} and ${second.title} is ${dollars(second.price)} — a ${dollars(difference)} difference. ${cheaper.title} is the cheaper option. On ratings, ${betterRated.title} leads with ${betterRated.rating.toFixed(1)} from ${betterRated.reviews.toLocaleString("en-US")} reviews. Stock today: ${first.title} is ${stockLine(first)}, ${second.title} is ${stockLine(second)}.`,
+      products: [toAssistantProduct(first), toAssistantProduct(second)],
+      suggestions: suggestionsFor("Anything cheaper?", "Shipping details", "Returns policy"),
+      actions: [actionsLink(`View ${first.title}`, `/products/${first.slug}`), actionsLink(`View ${second.title}`, `/products/${second.slug}`)],
+      handoff: null,
+      intent,
+      source: "rules",
+    };
+  }
+
+  /* ------------------------- conversational follow-ups ------------------------ */
+
+  const ordinal = ordinalIndex(message);
+  if (ordinal !== null && context) {
+    const ranked = rankProducts(products, {
+      keywords: context.keywords,
+      category: context.category,
+      maxPriceCents: context.maxPriceCents,
+      limit: 3,
+    });
+    const pick = ranked[ordinal] ?? ranked[0];
+    if (pick) {
+      return {
+        reply: `${pick.title} is ${pricePhrase(pick)}, rated ${pick.rating.toFixed(1)} from ${pick.reviews.toLocaleString("en-US")} reviews.${stockSentence(pick)}`,
+        products: [toAssistantProduct(pick)],
+        suggestions: suggestionsFor("Show similar products", "Anything cheaper?", "Shipping details"),
+        actions: [actionsLink(`View ${pick.title}`, `/products/${pick.slug}`)],
+        handoff: null,
+        intent,
+        source: "rules",
+      };
+    }
+  }
+
+  if ((CHEAPER.test(message.toLowerCase()) || MORE_LIKE.test(message.toLowerCase())) && context) {
+    const cheaper = CHEAPER.test(message.toLowerCase());
+    const ceiling = cheaper ? context.maxPriceCents : null;
+    const ranked = rankProducts(products, {
+      keywords: context.keywords,
+      category: context.category,
+      maxPriceCents: ceiling,
+      limit: 12,
+    });
+    const reference = context.shown.length > 0 ? Math.min(...context.shown.map((product) => product.price)) : null;
+    const pool = cheaper && reference != null ? ranked.filter((product) => product.price < reference) : ranked;
+    const picks = (pool.length > 0 ? pool : ranked).slice(0, 3);
+    if (picks.length > 0) {
+      const label = context.keywords.length > 0 ? context.keywords.join(" ") : "that";
+      return {
+        reply: cheaper
+          ? `Here's what costs less than what I showed you for ${label}: ${listJoin(picks.map(productLine))}.`
+          : `More ${label} options: ${listJoin(picks.map(productLine))}.`,
+        products: picks.map(toAssistantProduct),
+        suggestions: suggestionsFor("Anything cheaper?", "Best rated products", "Shipping details"),
+        actions: [actionsLink("Browse everything", "/products")],
+        handoff: null,
+        intent,
+        source: "rules",
+      };
+    }
   }
 
   if (intent === "recommend" || (maxPrice == null && keywords.length === 0 && hint == null)) {
@@ -515,7 +809,9 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
           : inStock;
       const picks = bestRated(scoped.length > 0 ? scoped : inStock, 3);
       if (picks.length === 0) {
-        return empty("Nothing is in stock to recommend right now, sorry. Try checking back shortly.", DEFAULT_SUGGESTIONS);
+        return empty("Nothing is in stock to recommend right now, sorry. Try checking back shortly.", DEFAULT_SUGGESTIONS, {
+          actions: [actionsLink("Browse everything", "/products")],
+        });
       }
       const lines = picks.map(
         (product) => `${product.title} at ${dollars(product.price)} (${product.rating.toFixed(1)} from ${product.reviews.toLocaleString("en-US")} reviews)`,
@@ -523,12 +819,17 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       return {
         reply: `Our best-rated picks right now are ${listJoin(lines)}.`,
         products: picks.map(toAssistantProduct),
-        suggestions: ["Anything under $50?", "What's in my cart", "Shipping details"],
+        suggestions: suggestionsFor("Anything under $50?", "What's in my cart", "Shipping details"),
+        actions: [actionsLink("Browse everything", "/products")],
+        handoff: null,
+        intent,
+        source: "rules",
       };
     }
     return empty(
       `I can help with product search, prices and stock, shipping, returns, discounts or order tracking. Try a category like ${categories[0]?.name ?? "Audio"}, or tell me your budget.`,
       DEFAULT_SUGGESTIONS,
+      { actions: [actionsLink("Browse everything", "/products")] },
     );
   }
 
@@ -541,7 +842,9 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       intent === "search" && /\b(do you (?:have|sell|stock|carry)|is there|are there|looking for)\b/.test(message.toLowerCase())
         ? `I can't find ${label} in our catalogue, so we don't stock it.`
         : `Nothing in our catalogue matches ${label}${budget}.`;
-    return empty(`${opening} We do carry ${categoryList(categories)}.`, categorySuggestions(categories));
+    return empty(`${opening} We do carry ${categoryList(categories)}.`, categorySuggestions(categories), {
+      actions: [actionsLink("Browse everything", "/products")],
+    });
   }
 
   const top = matches[0];
@@ -553,6 +856,31 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   return {
     reply,
     products: matches.map(toAssistantProduct),
-    suggestions: [`More in ${top.category}`, "Anything cheaper?", "What's in my cart"],
+    suggestions: suggestionsFor(`More in ${top.category}`, "Anything cheaper?", "What's in my cart"),
+    actions: [actionsLink("Browse everything", "/products")],
+    handoff: null,
+    intent,
+    source: "rules",
   };
 }
+
+/**
+ * Model-assisted answer. The deterministic engine always runs first: it decides the intent,
+ * the products and the guard rails. The model may then rephrase, and only if every fact it
+ * states is one the engine already had. Anything else — no key, timeout, rejected draft —
+ * returns the rules answer untouched.
+ */
+export async function answerAssistantSmart(input: AssistantInput): Promise<AssistantReply> {
+  const base = answerAssistant(input);
+  if (!intentIsModelEligible(base.intent)) return base;
+
+  const reply = await composeModelReply({
+    message: (input.message ?? "").trim(),
+    history: input.history,
+    products: base.products.length > 0 ? base.products : catalogueForModel(),
+  });
+  if (!reply) return base;
+  return { ...base, reply, source: "model" };
+}
+
+export { isModelConfigured } from "./assistant-model";
