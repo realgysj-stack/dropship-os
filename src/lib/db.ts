@@ -21,7 +21,9 @@ function open(): Database.Database {
     database.pragma("foreign_keys = ON");
     database.pragma("busy_timeout = 5000");
     database.exec(SCHEMA_SQL);
-    seed(database);
+    // A production build must not seed: it would write a random owner password into the
+    // database before the runtime environment (ADMIN_PASSWORD) is available.
+    if (process.env.NEXT_PHASE !== "phase-production-build") seed(database);
     return database;
   } catch (error) {
     // Turn an unusable data directory or corrupt file into one actionable line instead of

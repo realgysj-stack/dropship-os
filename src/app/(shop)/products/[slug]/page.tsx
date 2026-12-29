@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const product = getProductBySlug(slug);
-  if (!product || product.status === "archived") notFound();
+  if (!product || product.status !== "active") notFound();
 
   const related = getRelatedProducts(product);
   const onSale = product.compareAt != null && product.compareAt > product.price;

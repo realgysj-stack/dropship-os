@@ -22,6 +22,8 @@ export async function cartTotals() {
   const jar = await cookies();
   const rawCode = jar.get(DISCOUNT_COOKIE)?.value ?? null;
   const applied = evaluateDiscount(rawCode, subtotal);
+  // An expired or maxed-out code must not silently block checkout later.
+  if (rawCode && !applied.code) jar.delete(DISCOUNT_COOKIE);
   const money = totalsFor(subtotal, applied);
   return {
     lines,

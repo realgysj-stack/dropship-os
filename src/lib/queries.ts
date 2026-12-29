@@ -317,7 +317,7 @@ export function getDashboard(): DashboardData {
   const seriesRows = database
     .prepare(
       `SELECT date(created_at) AS d, COALESCE(SUM(subtotal_cents - discount_cents),0) AS revenue, COUNT(*) AS orders
-       FROM orders WHERE status != 'cancelled' AND created_at >= datetime('now','-29 days')
+       FROM orders WHERE status != 'cancelled' AND created_at >= datetime('now','-29 days') AND created_at < datetime('now')
        GROUP BY date(created_at) ORDER BY d`,
     )
     .all() as Row[];

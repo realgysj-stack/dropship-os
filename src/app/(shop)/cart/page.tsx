@@ -145,7 +145,12 @@ export default async function CartPage({
               ) : null}
               {cart.code ? (
                 <p className="mt-2 flex items-center justify-between text-[12px] text-moss">
-                  <span>{cart.code} applied{cart.message ? ` — ${cart.message}` : ""}</span>
+                  <span>{cart.code} applied</span>
+                </p>
+              ) : null}
+              {!cart.code && cart.message ? (
+                <p role="status" className="mt-2 text-[12px] text-ember">
+                  {cart.message}
                 </p>
               ) : null}
               {params.discount_applied ? <p className="mt-2 text-[12px] text-moss">Code applied.</p> : null}
