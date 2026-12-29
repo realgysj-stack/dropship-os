@@ -6,7 +6,7 @@ import { seed } from "./seed";
 
 type GlobalWithDb = typeof globalThis & { __dropshipDb?: Database.Database };
 
-function resolveDbPath(): string {
+export function resolveDbPath(): string {
   const configured = process.env.DATABASE_PATH?.trim();
   if (configured) return path.isAbsolute(configured) ? configured : `${process.cwd()}/${configured}`;
   return `${process.cwd()}/data/dropship.db`;
@@ -38,6 +38,20 @@ export function db(): Database.Database {
   const g = globalThis as GlobalWithDb;
   if (!g.__dropshipDb) g.__dropshipDb = open();
   return g.__dropshipDb;
+}
+
+/**
+ * Close the shared handle. Used when the database file is about to be replaced, because
+ * SQLite will keep serving the old inode otherwise on some platforms.
+ */
+export function closeDb(): void {
+  const g = globalThis as GlobalWithDb;
+  if (!g.__dropshipDb) return;
+  try {
+    g.__dropshipDb.close();
+  } finally {
+    delete g.__dropshipDb;
+  }
 }
 
 /** Run a set of statements atomically. */

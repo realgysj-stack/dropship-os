@@ -6,6 +6,7 @@ import {
   BarChart3,
   Boxes,
   Compass,
+  Database,
   LayoutDashboard,
   LogOut,
   Package,
@@ -28,6 +29,7 @@ const NAV = [
   { href: "/admin/discounts", label: "Discounts", icon: Percent },
   { href: "/admin/integrations", label: "Integrations", icon: Plug },
   { href: "/admin/setup", label: "Setup", icon: Compass },
+  { href: "/admin/database", label: "Database", icon: Database },
   { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 
