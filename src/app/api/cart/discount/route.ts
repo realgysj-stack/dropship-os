@@ -1,4 +1,15 @@
-import { apiError, buildCart, cartIdForToken, cartResponse, preflightResponse, readCartToken, readJsonBody, writeCartDiscount } from "@/lib/api";
+import {
+  apiError,
+  buildCart,
+  cartResponse,
+  cartScopeForToken,
+  preflightResponse,
+  readCartToken,
+  readJsonBody,
+  readStoreSlug,
+  writeCartDiscount,
+} from "@/lib/api";
+import { resolveStore } from "@/lib/stores";
 import { evaluateDiscount } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +32,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    const cartId = cartIdForToken(token, true);
+    const scope = cartScopeForToken(token, resolveStore(readStoreSlug(request)).id, true);
+    if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
+    const cartId = scope.cartId;
     if (cartId === null) return apiError("We couldn't load your cart. Please try again.", 500);
 
     // An empty code clears whatever was applied.

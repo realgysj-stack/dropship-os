@@ -14,7 +14,7 @@ export const CORS_ORIGIN = process.env.STOREFRONT_ORIGIN ?? "https://realgysj-st
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": CORS_ORIGIN,
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-Cart-Token",
+  "Access-Control-Allow-Headers": "Content-Type, X-Cart-Token, X-Store-Slug",
   "Access-Control-Max-Age": "600",
   Vary: "Origin",
 };
@@ -66,6 +66,12 @@ export async function readJsonBody(
 // Bound the length and reject whitespace so a junk header cannot become a cart row.
 const CART_TOKEN_RE = /^\S{8,100}$/;
 
+/** The store a storefront request belongs to, from `X-Store-Slug`. */
+export function readStoreSlug(request: Request): string | null {
+  const raw = request.headers.get("x-store-slug")?.trim();
+  return raw ? raw.toLowerCase() : null;
+}
+
 /** The cart token from `X-Cart-Token`, or null when the header is missing or malformed. */
 export function readCartToken(request: Request): string | null {
   const raw = request.headers.get("x-cart-token")?.trim();
@@ -77,17 +83,48 @@ export function readCartToken(request: Request): string | null {
  * Look up the cart row for a token, optionally creating it.
  * Returns null only when `create` is false and the token is unknown.
  */
-export function cartIdForToken(token: string, create = false): number | null {
-  const row = db().prepare("SELECT id FROM carts WHERE token = ?").get(token) as { id: number } | undefined;
-  if (row) return row.id;
-  if (!create) return null;
+export function cartIdForToken(token: string, create = false, storeId?: number): number | null {
+  const scope = cartScopeForToken(token, storeId, create);
+  return scope.crossStore ? null : scope.cartId;
+}
+
+/**
+ * Resolve a cart token in the context of one store. `crossStore` means the token belongs
+ * to a different storefront, which callers must answer with 409 rather than treating the
+ * cart as unknown — otherwise a token would silently share state across shops.
+ */
+export function cartScopeForToken(
+  token: string,
+  storeId: number | undefined,
+  create = false,
+): { cartId: number | null; crossStore: boolean } {
+  const row = db().prepare("SELECT id, store_id FROM carts WHERE token = ?").get(token) as
+    | { id: number; store_id: number | null }
+    | undefined;
+  if (row) {
+    if (storeId !== undefined && row.store_id !== null && row.store_id !== storeId) {
+      return { cartId: null, crossStore: true };
+    }
+    // Carts created before stores existed inherit the store that now claims them.
+    if (storeId !== undefined && row.store_id === null) {
+      db().prepare("UPDATE carts SET store_id = ? WHERE id = ?").run(storeId, row.id);
+    }
+    return { cartId: row.id, crossStore: false };
+  }
+  if (!create) return { cartId: null, crossStore: false };
   try {
-    const info = db().prepare("INSERT INTO carts (token) VALUES (?)").run(token);
-    return Number(info.lastInsertRowid);
+    const info = db().prepare("INSERT INTO carts (token, store_id) VALUES (?, ?)").run(token, storeId ?? null);
+    return { cartId: Number(info.lastInsertRowid), crossStore: false };
   } catch {
     // A concurrent request may have inserted the same token first; fall back to its row.
-    const again = db().prepare("SELECT id FROM carts WHERE token = ?").get(token) as { id: number } | undefined;
-    return again?.id ?? null;
+    const again = db().prepare("SELECT id, store_id FROM carts WHERE token = ?").get(token) as
+      | { id: number; store_id: number | null }
+      | undefined;
+    if (!again) return { cartId: null, crossStore: false };
+    if (storeId !== undefined && again.store_id !== null && again.store_id !== storeId) {
+      return { cartId: null, crossStore: true };
+    }
+    return { cartId: again.id, crossStore: false };
   }
 }
 

@@ -72,3 +72,68 @@ Each agent got one area, told to prove every claim with a file:line and report b
 - Multi-tenancy, the visual builder, real payments and per-store themes: each is a schema/product programme, mapped in `docs/ELBERTO_SPEC_ROADMAP.md` rather than faked.
 - 50–70 agents: 30 audit agents were actually run. The extra headcount would have duplicated the same 30 areas; a second wave of verifiers was not spawned because the fixes were verified by build, tests and rendered inspection instead.
 - The Render service name and its URL stay `dropship-os` because the shipped storefront calls that host; renaming it needs a coordinated deploy.
+
+# Wave 2 — centralised distribution (2026-12-29)
+
+Spec source: the MASTER BUILD PROMPT in the owner's ChatGPT thread — one central catalogue,
+many merchant storefronts, shared stock, store-attributed orders.
+
+## Agents
+
+29 agents were actually run, all read-only: 26 audit agents (schema, ids, catalogue query,
+pricing, cart scope, checkout, order model, API contract, admin UI, storefront, inventory
+concurrency, auth, multi-user, tests, migration safety, tenant security, fulfilment, builder
+scope, analytics, seed, events, email, payments, perf, UX copy, acceptance vs the spec) and
+3 verifier agents that reviewed the new code before it was trusted.
+
+## What was built
+
+| change | files |
+| --- | --- |
+| `stores` + `store_listings` tables; one master store enforced by a partial unique index | `src/lib/schema.ts` |
+| Guarded ALTERs, master-store creation, legacy order backfill (one-time), indexes | `src/lib/migrations.ts`, `src/lib/db.ts` |
+| Store/listing query layer: store codes, per-store catalogue, listing price overlay | `src/lib/stores.ts`, `src/lib/queries.ts`, `src/lib/types.ts` |
+| Cart priced from the store's listing; cart bound to one store; 409 across stores | `src/lib/api.ts`, `src/app/api/cart/**` |
+| Checkout writes store attribution, store reference and listing ids; re-validates listings in-transaction | `src/app/api/checkout/route.ts` |
+| `?store=` catalogue scoping, store metadata endpoint, `X-Store-Slug` in CORS | `src/app/api/products/route.ts`, `src/app/api/stores/[slug]/route.ts` |
+| Admin stores screen: create storefront, distribute a product at a price, hide/publish | `src/app/admin/stores/page.tsx`, `src/app/actions/stores.ts`, `src/components/store-forms.tsx` |
+| Two demo merchant stores reselling the same catalogue at their own prices | `src/lib/migrations.ts` (`seedDemoStores`) |
+| Storefront sends its store and keeps a per-store cart token | `web/src/lib/api.ts` |
+| Model documentation | `docs/STORES.md` |
+| 21 new tests over stores, pricing, isolation, attribution | `tests/stores.test.ts`, `tests/store-checkout.test.ts` |
+
+## Bugs found by the verifier wave and fixed
+
+| bug | fix |
+| --- | --- |
+| Indexes on columns the migration adds were created in the schema replay, so a fresh database failed to open (`no such column: listing_id`) | moved into the migration after the ALTERs |
+| Demo stores were seeded only on an empty database, so existing deployments silently showed none | extracted to `seedDemoStores`, run after seeding, guarded by a marker |
+| Legacy orders were backfilled to the master store on every boot, so deleting a merchant moved its revenue to master | one-time backfill that also writes `store_ref` and item attribution |
+| `INSERT OR IGNORE` for the master store could leave a database with no master | startup assertion that promotes or fails loudly |
+| A suspended store fell back to the master store, selling the master catalogue under its address | `resolveStore` returns the store; every cart/checkout/products path refuses it |
+| Cart store binding applied on 2 of 5 cart endpoints | `cartScopeForToken` on read, update, delete and discount, answering 409 |
+| Checkout could fall back to the master price on a merchant line with a missing stored price | falls back to the listing price of the selling store |
+| Cross-store cart returned 500 instead of 409 | explicit scoping response |
+| Post-commit failure turned a placed order into a 500 | cleanup wrapped, order response preserved |
+| Discount uses were incremented without a cap check | guarded atomic increment inside the transaction |
+| N+1 listing query per store on the admin page | one `listAllListings()` query |
+| "View storefront" link pointed at the console root | composed from the configured storefront URL |
+| A non-positive or fractional listing price could reach SQLite | rejected before insert; constraint races return a typed failure |
+
+## Verification
+
+- `npm run typecheck` — clean
+- `npx vitest run` — 160/160 pass (baseline 139, no test removed or weakened)
+- `npm run build` — success (Next), `web` build — success (Vite)
+- Live check against a fresh database: `/api/stores/northline-supply` returns the store,
+  `/api/products?store=northline-supply` prices the shared product at the merchant's 42.50
+  while the master catalogue prices the same product at 34.00
+
+## Not done, and why
+
+- Merchant self-serve signup, per-merchant login and store ownership permissions: the data
+  model supports them (`stores.owner_user_id`) but the auth programme is separate.
+- The drag-and-drop storefront editor, per-store themes, real payment capture and per-store
+  discounts/settings remain out of scope for this wave and are not faked.
+- The legacy server-action checkout path (`src/app/actions/shop.ts`) still serves the master
+  store only; the JSON API is the path the storefront uses.

@@ -19,6 +19,28 @@ const API_BASE = (typeof __API_BASE_URL__ === "string" ? __API_BASE_URL__ : "htt
 
 export const CART_TOKEN_KEY = "dos_cart_token";
 
+const STORE_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+
+/**
+ * The storefront the visitor is on, from `?store=`. The API resolves the store itself;
+ * this only tells it which shop the request is for.
+ */
+export function currentStoreSlug(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const slug = (new URLSearchParams(window.location.search).get("store") ?? "").trim().toLowerCase();
+    return STORE_SLUG_RE.test(slug) ? slug : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Cart storage key, namespaced per store so a shopper's carts never mix between shops. */
+function cartTokenKey(): string {
+  const slug = currentStoreSlug();
+  return slug ? `${CART_TOKEN_KEY}:${slug}` : CART_TOKEN_KEY;
+}
+
 const NETWORK_MESSAGE = "We couldn't reach the shop. Check your connection and try again.";
 const SERVER_MESSAGE = "Something went wrong on our side. Please try again in a moment.";
 
@@ -63,6 +85,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (cartToken) headers["X-Cart-Token"] = cartToken;
+  const storeSlug = currentStoreSlug();
+  if (storeSlug) headers["X-Store-Slug"] = storeSlug;
 
   let response: Response;
   try {
@@ -102,7 +126,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 /* ------------------------------------------------------------------ cart token */
 
-let memoryToken: string | null = null;
+const memoryTokens = new Map<string, string>();
 
 function randomToken(): string {
   const cryptoObj = globalThis.crypto;
@@ -119,20 +143,22 @@ function randomToken(): string {
 
 /** Stable per-visitor cart identity, kept in localStorage under `dos_cart_token`. */
 export function getCartToken(): string {
-  if (memoryToken) return memoryToken;
+  const key = cartTokenKey();
+  const cached = memoryTokens.get(key);
+  if (cached) return cached;
   try {
-    const stored = window.localStorage.getItem(CART_TOKEN_KEY);
+    const stored = window.localStorage.getItem(key);
     if (stored) {
-      memoryToken = stored;
+      memoryTokens.set(key, stored);
       return stored;
     }
   } catch {
     // localStorage can be blocked (private mode, disabled storage) — fall through.
   }
   const token = randomToken();
-  memoryToken = token;
+  memoryTokens.set(key, token);
   try {
-    window.localStorage.setItem(CART_TOKEN_KEY, token);
+    window.localStorage.setItem(key, token);
   } catch {
     // Keep the in-memory token for this session.
   }

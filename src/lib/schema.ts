@@ -82,6 +82,37 @@ CREATE TABLE IF NOT EXISTS supplier_products (
   UNIQUE(supplier_id, external_id)
 );
 
+CREATE TABLE IF NOT EXISTS stores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  tagline TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  is_master INTEGER NOT NULL DEFAULT 0,
+  owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  theme_color TEXT NOT NULL DEFAULT '#0b0b0c',
+  currency TEXT NOT NULL DEFAULT 'USD',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_stores_owner ON stores(owner_user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_stores_one_master ON stores(is_master) WHERE is_master = 1;
+
+-- A merchant's shop does not own products: it owns listings that point at a master
+-- product. One product row, one stock record, many storefronts.
+CREATE TABLE IF NOT EXISTS store_listings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  price_cents INTEGER NOT NULL,
+  visible INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(store_id, product_id)
+);
+CREATE INDEX IF NOT EXISTS idx_store_listings_product ON store_listings(product_id);
+
 CREATE TABLE IF NOT EXISTS carts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   token TEXT NOT NULL UNIQUE,

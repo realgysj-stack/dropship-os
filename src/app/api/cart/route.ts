@@ -1,4 +1,13 @@
-import { apiError, buildCart, cartIdForToken, cartResponse, preflightResponse, readCartToken } from "@/lib/api";
+import {
+  apiError,
+  buildCart,
+  cartResponse,
+  cartScopeForToken,
+  preflightResponse,
+  readCartToken,
+  readStoreSlug,
+} from "@/lib/api";
+import { resolveStore } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -8,9 +17,11 @@ export async function GET(request: Request) {
   if (!token) return apiError("An X-Cart-Token header is required.", 400);
 
   try {
-    // An unknown token is simply an empty cart, never an error.
-    const cartId = cartIdForToken(token);
-    return cartResponse(buildCart(cartId));
+    // An unknown token is simply an empty cart, never an error. A token that belongs to
+    // another storefront is a scoping error, not an empty cart.
+    const scope = cartScopeForToken(token, resolveStore(readStoreSlug(request)).id);
+    if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
+    return cartResponse(buildCart(scope.cartId));
   } catch (error) {
     console.error("GET /api/cart failed", error);
     return apiError("We couldn't load your cart. Please try again.", 500);

@@ -5,15 +5,17 @@ import { isSupportedCountry } from "@/lib/countries";
 import {
   apiError,
   buildCart,
-  cartIdForToken,
+  cartScopeForToken,
   json,
   preflightResponse,
   readCartToken,
   readCartDiscount,
   readJsonBody,
+  readStoreSlug,
   writeCartDiscount,
   OrderError,
 } from "@/lib/api";
+import { getListing, resolveStore, storeCode } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -56,7 +58,16 @@ export async function POST(request: Request) {
   if (Object.keys(fieldErrors).length) return apiError("Check the highlighted fields.", 400, fieldErrors);
 
   try {
-    const cartId = cartIdForToken(token);
+    // The store is resolved server-side from the storefront that sent the request. It is
+    // never read from the body, so an order cannot be attributed to a store the shopper
+    // was not actually buying from.
+    const store = resolveStore(readStoreSlug(request));
+    if (!store.isMaster && store.status !== "active") {
+      return apiError("This store is not currently selling.", 404);
+    }
+    const scope = cartScopeForToken(token, store.id);
+    if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
+    const cartId = scope.cartId;
     if (cartId === null) return apiError("Your cart is empty.", 409);
 
     const settings = getSettings();
@@ -99,6 +110,21 @@ export async function POST(request: Request) {
         }[];
         if (!rows.length) throw new OrderError("Your cart is empty.");
 
+        // Every line must still be sold by this store. The master store sells the whole
+        // catalogue directly; a merchant sells only what it has listed.
+        const listingFor = new Map<number, { id: number; price: number } | null>();
+        for (const row of rows) {
+          if (store.isMaster) {
+            listingFor.set(row.product_id, null);
+            continue;
+          }
+          const listing = getListing(store.id, row.product_id);
+          if (!listing || !listing.visible) {
+            throw new OrderError(`${row.product_title} is no longer sold in this store.`);
+          }
+          listingFor.set(row.product_id, { id: listing.id, price: listing.price });
+        }
+
         const lines = rows.map((row) => ({
           id: row.id,
           productId: row.product_id,
@@ -108,10 +134,12 @@ export async function POST(request: Request) {
           image: row.hero_image,
           qty: row.qty,
           // Charge the price the shopper approved on the cart page, not a newer catalogue price.
+          // When that price is missing, fall back to the price of the store that is actually
+          // selling — never the master price on a merchant storefront.
           unitPrice:
             Number.isInteger(row.unit_price_cents) && row.unit_price_cents > 0
               ? row.unit_price_cents
-              : row.price_cents + (row.price_delta_cents ?? 0),
+              : (listingFor.get(row.product_id)?.price ?? row.price_cents) + (row.price_delta_cents ?? 0),
           cost: row.cost_cents,
           supplierId: row.supplier_id,
           inventory:
@@ -147,8 +175,8 @@ export async function POST(request: Request) {
         const orderInfo = database
           .prepare(
             `INSERT INTO orders (number, email, customer_name, status, payment_status, subtotal_cents, shipping_cents,
-              discount_cents, tax_cents, total_cents, cost_cents, currency, shipping_address, discount_code, notes)
-             VALUES (?, ?, ?, 'processing', 'paid', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+              discount_cents, tax_cents, total_cents, cost_cents, currency, shipping_address, discount_code, notes, store_id)
+             VALUES (?, ?, ?, 'processing', 'paid', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
           )
           .run(
             orderNumber,
@@ -163,13 +191,19 @@ export async function POST(request: Request) {
             address,
             applied.code,
             notes,
+            store.id,
           );
         const orderId = Number(orderInfo.lastInsertRowid);
 
+        // A reference that is unique inside the store that generated the sale, so the
+        // platform owner can tell STORE-002 orders apart at a glance.
+        const storeRef = `${storeCode(store)}-${String(orderId).padStart(6, "0")}`;
+        database.prepare("UPDATE orders SET store_ref = ? WHERE id = ?").run(storeRef, orderId);
+
         const insertItem = database.prepare(
-          `INSERT INTO order_items (order_id, product_id, supplier_id, title, variant, image, qty, unit_price_cents,
-            cost_cents, fulfillment_status, supplier_order_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unfulfilled', ?)`,
+          `INSERT INTO order_items (order_id, product_id, store_id, listing_id, variant_id, supplier_id, title, variant,
+            image, qty, unit_price_cents, cost_cents, fulfillment_status, supplier_order_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unfulfilled', ?)`,
         );
         const decrementProduct = database.prepare(
           "UPDATE products SET inventory = inventory - ?, updated_at = datetime('now') WHERE id = ? AND inventory >= ?",
@@ -185,6 +219,9 @@ export async function POST(request: Request) {
           insertItem.run(
             orderId,
             line.productId,
+            store.id,
+            listingFor.get(line.productId)?.id ?? null,
+            line.variantId,
             line.supplierId,
             line.title,
             line.variantName,
@@ -212,7 +249,14 @@ export async function POST(request: Request) {
           .run(email, fullName, country);
 
         if (applied.code) {
-          database.prepare("UPDATE discounts SET uses = uses + 1 WHERE UPPER(code) = UPPER(?)").run(applied.code);
+          // Guarded increment: a code that hit max_uses between the cart read and here must
+          // not be redeemed past its cap by two concurrent checkouts.
+          const redeemed = database
+            .prepare(
+              "UPDATE discounts SET uses = uses + 1 WHERE UPPER(code) = UPPER(?) AND (max_uses IS NULL OR uses < max_uses)",
+            )
+            .run(applied.code);
+          if (redeemed.changes !== 1) throw new OrderError("That discount code has just run out.");
         }
 
         const cleared = database.prepare("DELETE FROM cart_items WHERE cart_id = ?").run(cartId);
@@ -231,11 +275,19 @@ export async function POST(request: Request) {
       return apiError("We couldn't place that order. Please try again.", 500);
     }
 
-    writeCartDiscount(cartId, null);
+    // The order is committed. Anything that fails here must not turn a placed order into a
+    // 500 that invites the shopper to pay twice.
+    let cart = null;
+    try {
+      writeCartDiscount(cartId, null);
+      cart = buildCart(cartId);
+    } catch (error) {
+      console.error("POST /api/checkout post-commit cleanup failed", { cartId, error });
+    }
 
     return json({
       order: { number: orderNumber, totalCents: orderTotal, email },
-      cart: buildCart(cartId),
+      cart,
     });
   } catch (error) {
     console.error("POST /api/checkout failed", error);

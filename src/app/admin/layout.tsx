@@ -19,6 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <a href="/admin" className="rounded-full px-3 py-1.5 hover:bg-white/10">Overview</a>
             <a href="/admin/orders" className="rounded-full px-3 py-1.5 hover:bg-white/10">Orders</a>
             <a href="/admin/products" className="rounded-full px-3 py-1.5 hover:bg-white/10">Products</a>
+            <a href="/admin/stores" className="rounded-full px-3 py-1.5 hover:bg-white/10">Stores</a>
             <a href="/admin/suppliers" className="rounded-full px-3 py-1.5 hover:bg-white/10">Suppliers</a>
             <a href="/admin/integrations" className="rounded-full px-3 py-1.5 hover:bg-white/10">Integrations</a>
             <a href="/admin/setup" className="rounded-full px-3 py-1.5 hover:bg-white/10">Setup</a>

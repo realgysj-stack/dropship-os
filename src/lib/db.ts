@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { SCHEMA_SQL } from "./schema";
+import { migrate, seedDemoStores } from "./migrations";
 import { seed } from "./seed";
 
 type GlobalWithDb = typeof globalThis & { __dropshipDb?: Database.Database };
@@ -21,9 +22,16 @@ function open(): Database.Database {
     database.pragma("foreign_keys = ON");
     database.pragma("busy_timeout = 5000");
     database.exec(SCHEMA_SQL);
+    // CREATE TABLE IF NOT EXISTS never adds a column to a table that already exists, so
+    // anything new on products/orders/carts needs an explicit, guarded ALTER.
+    migrate(database);
     // A production build must not seed: it would write a random owner password into the
     // database before the runtime environment (ADMIN_PASSWORD) is available.
-    if (process.env.NEXT_PHASE !== "phase-production-build") seed(database);
+    if (process.env.NEXT_PHASE !== "phase-production-build") {
+      seed(database);
+      // Demo storefronts need the catalogue to exist, so they are created after seeding.
+      seedDemoStores(database);
+    }
     return database;
   } catch (error) {
     // Turn an unusable data directory or corrupt file into one actionable line instead of

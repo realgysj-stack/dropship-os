@@ -3,12 +3,14 @@ import {
   MAX_LINE_QTY,
   apiError,
   buildCart,
-  cartIdForToken,
   cartResponse,
+  cartScopeForToken,
   preflightResponse,
   readCartToken,
   readJsonBody,
+  readStoreSlug,
 } from "@/lib/api";
+import { resolveStore } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -49,7 +51,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
 
   try {
-    const cartId = cartIdForToken(token);
+    const scope = cartScopeForToken(token, resolveStore(readStoreSlug(request)).id);
+    if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
+    const cartId = scope.cartId;
     if (cartId === null) return apiError(NOT_FOUND, 404);
 
     const line = findLine(cartId, itemId);
@@ -81,7 +85,9 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const itemId = Number(id);
 
   try {
-    const cartId = cartIdForToken(token);
+    const scope = cartScopeForToken(token, resolveStore(readStoreSlug(request)).id);
+    if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
+    const cartId = scope.cartId;
     if (cartId === null) return cartResponse(buildCart(null));
     if (Number.isInteger(itemId) && itemId > 0) {
       db().prepare("DELETE FROM cart_items WHERE id = ? AND cart_id = ?").run(itemId, cartId);

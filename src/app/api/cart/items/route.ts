@@ -3,13 +3,15 @@ import {
   MAX_LINE_QTY,
   apiError,
   buildCart,
-  cartIdForToken,
   cartResponse,
+  cartScopeForToken,
   json,
   preflightResponse,
   readCartToken,
   readJsonBody,
+  readStoreSlug,
 } from "@/lib/api";
+import { getListing, resolveStore } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -49,7 +51,17 @@ export async function POST(request: Request) {
       return apiError("That product isn't available.", 400, { productId: "That product isn't available." });
     }
 
-    let priceCents = product.price_cents;
+    // Price comes from the store's own listing. The master store sells the catalogue
+    // directly, so it prices from the master product; a merchant never does.
+    const store = resolveStore(readStoreSlug(request));
+    const listing = store.isMaster ? null : getListing(store.id, productId);
+    if (!store.isMaster && (!listing || !listing.visible)) {
+      return apiError("That product isn't sold in this store.", 400, {
+        productId: "That product isn't sold in this store.",
+      });
+    }
+
+    let priceCents = listing ? listing.price : product.price_cents;
     let available = product.inventory;
     if (variantId !== null) {
       const variant = db()
@@ -65,7 +77,12 @@ export async function POST(request: Request) {
 
     if (available <= 0) return apiError(`${product.title} is out of stock.`, 400);
 
-    const cartId = cartIdForToken(token, true);
+    if (!store.isMaster && store.status !== "active") {
+      return apiError("This store is not currently selling.", 404);
+    }
+    const scope = cartScopeForToken(token, store.id, true);
+    if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
+    const cartId = scope.cartId;
     if (cartId === null) return apiError("We couldn't load your cart. Please try again.", 500);
 
     let added = true;
@@ -83,12 +100,14 @@ export async function POST(request: Request) {
       const nextQty = Math.min(desired, MAX_LINE_QTY);
       if (existing) {
         database
-          .prepare("UPDATE cart_items SET qty = ?, unit_price_cents = ? WHERE id = ? AND cart_id = ?")
-          .run(nextQty, priceCents, existing.id, cartId);
+          .prepare("UPDATE cart_items SET qty = ?, unit_price_cents = ?, listing_id = ? WHERE id = ? AND cart_id = ?")
+          .run(nextQty, priceCents, listing?.id ?? null, existing.id, cartId);
       } else {
         database
-          .prepare("INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents) VALUES (?, ?, ?, ?, ?)")
-          .run(cartId, productId, variantId, nextQty, priceCents);
+          .prepare(
+            "INSERT INTO cart_items (cart_id, product_id, listing_id, variant_id, qty, unit_price_cents) VALUES (?, ?, ?, ?, ?, ?)",
+          )
+          .run(cartId, productId, listing?.id ?? null, variantId, nextQty, priceCents);
       }
       database.prepare("UPDATE carts SET updated_at = datetime('now') WHERE id = ?").run(cartId);
     });

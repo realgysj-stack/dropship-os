@@ -1,0 +1,277 @@
+/**
+ * Stores, listings and store-scoped catalogue reads.
+ *
+ * The business model: there is one authoritative product catalogue owned by the master
+ * store (Elberto Store). A merchant shop never copies a product; it owns a listing that
+ * points at a master product and carries the merchant's own retail price. Stock lives on
+ * the master product and variant only, so every storefront sells from the same numbers.
+ */
+import { db } from "./db";
+import { listProducts, mapProduct, mapVariant, type ProductQuery } from "./queries";
+import type { Product, Store, StoreListing } from "./types";
+
+type Row = Record<string, unknown>;
+
+const n = (value: unknown): number => (typeof value === "number" ? value : Number(value ?? 0));
+const s = (value: unknown): string => (value == null ? "" : String(value));
+
+/** Readable, stable store code. The master store owns the catalogue. */
+export function storeCode(store: Pick<Store, "id" | "isMaster">): string {
+  return store.isMaster ? "MASTER-STORE" : `STORE-${String(store.id).padStart(3, "0")}`;
+}
+
+/** Readable master product code. Derived from the immutable row id. */
+export function productCode(id: number): string {
+  return `ELB-PROD-${String(id).padStart(4, "0")}`;
+}
+
+function mapStore(row: Row): Store {
+  return {
+    id: n(row.id),
+    slug: s(row.slug),
+    name: s(row.name),
+    tagline: s(row.tagline),
+    description: s(row.description),
+    isMaster: n(row.is_master) === 1,
+    ownerUserId: row.owner_user_id == null ? null : n(row.owner_user_id),
+    status: s(row.status),
+    themeColor: s(row.theme_color) || "#0b0b0c",
+    currency: s(row.currency) || "USD",
+    createdAt: s(row.created_at),
+  };
+}
+
+export function listStores(): Store[] {
+  const rows = db()
+    .prepare("SELECT * FROM stores ORDER BY is_master DESC, id")
+    .all() as Row[];
+  return rows.map(mapStore);
+}
+
+export function getStoreById(id: number): Store | null {
+  const row = db().prepare("SELECT * FROM stores WHERE id = ?").get(id) as Row | undefined;
+  return row ? mapStore(row) : null;
+}
+
+export function getStoreBySlug(slug: string): Store | null {
+  const row = db().prepare("SELECT * FROM stores WHERE slug = ?").get(slug) as Row | undefined;
+  return row ? mapStore(row) : null;
+}
+
+export function getMasterStore(): Store {
+  const row = db().prepare("SELECT * FROM stores WHERE is_master = 1").get() as Row | undefined;
+  if (!row) throw new Error("The master store is missing. Run the database migration.");
+  return mapStore(row);
+}
+
+/**
+ * Resolve a store from a client-supplied slug. Never trust a raw id from a request:
+ * the slug is matched against the stores table and falls back to the master store, so a
+ * shopper who sends nothing still sees the main shop.
+ */
+export function resolveStore(slug?: string | null): Store {
+  const clean = typeof slug === "string" ? slug.trim().toLowerCase() : "";
+  if (clean) {
+    // A known store is always returned, even when suspended: callers must refuse it rather
+    // than silently sell the master catalogue under a merchant's address.
+    const found = getStoreBySlug(clean);
+    if (found) return found;
+  }
+  return getMasterStore();
+}
+
+/* ------------------------------- catalogue ------------------------------- */
+
+function listingSelect(where: string): string {
+  return `SELECT p.*, sp.name AS supplier_name, sl.id AS listing_id, sl.price_cents AS listing_price
+    FROM store_listings sl
+    JOIN products p ON p.id = sl.product_id
+    LEFT JOIN suppliers sp ON sp.id = p.supplier_id
+    WHERE ${where}`;
+}
+
+/** Overlay the merchant's retail price on a master product row. */
+function mapListing(row: Row, variants: Product["variants"] = []): Product {
+  const base = mapProduct(row, variants);
+  const price = n(row.listing_price);
+  return {
+    ...base,
+    price,
+    // A merchant's sale price is their own; the master compare-at price is not theirs to show.
+    compareAt: null,
+  };
+}
+
+function sortClause(sort: ProductQuery["sort"]): string {
+  if (sort === "price-asc") return "sl.price_cents ASC";
+  if (sort === "price-desc") return "sl.price_cents DESC";
+  if (sort === "rating") return "p.rating DESC, p.reviews_count DESC";
+  if (sort === "newest") return "p.created_at DESC";
+  return "p.reviews_count DESC, p.rating DESC";
+}
+
+export function listStoreProducts(storeId: number, query: ProductQuery = {}): Product[] {
+  // The master store has no listing rows by design; it sells the catalogue itself.
+  if (getStoreById(storeId)?.isMaster) return listProducts(query);
+  const clauses = ["sl.store_id = ?", "sl.visible = 1", "p.status = 'active'"];
+  const params: unknown[] = [storeId];
+  if (query.category && query.category !== "All") {
+    clauses.push("LOWER(p.category) = LOWER(?)");
+    params.push(query.category);
+  }
+  const term = typeof query.search === "string" ? query.search.trim() : "";
+  if (term) {
+    clauses.push("(p.title LIKE ? OR p.subtitle LIKE ? OR p.description LIKE ? OR p.tags LIKE ?)");
+    const like = `%${term}%`;
+    params.push(like, like, like, like);
+  }
+  const limit = query.limit ? ` LIMIT ${Math.max(1, Math.floor(query.limit))}` : "";
+  const sql = `${listingSelect(clauses.join(" AND "))} ORDER BY ${sortClause(query.sort)}${limit}`;
+  const rows = db().prepare(sql).all(...params) as Row[];
+  return rows.map((row) => mapListing(row));
+}
+
+export function getStoreProductBySlug(storeId: number, slug: string): Product | null {
+  const row = db()
+    .prepare(`${listingSelect("sl.store_id = ? AND sl.visible = 1 AND p.status = 'active' AND p.slug = ?")}`)
+    .get(storeId, slug) as Row | undefined;
+  if (!row) return null;
+  const variants = db()
+    .prepare("SELECT * FROM variants WHERE product_id = ? ORDER BY id")
+    .all(n(row.id)) as Row[];
+  return mapListing(row, variants.map((v) => mapVariant(v)));
+}
+
+export function getStoreCategories(storeId: number): { name: string; count: number }[] {
+  const rows = db()
+    .prepare(
+      `SELECT p.category AS name, COUNT(*) AS count
+       FROM store_listings sl JOIN products p ON p.id = sl.product_id
+       WHERE sl.store_id = ? AND sl.visible = 1 AND p.status = 'active'
+       GROUP BY p.category COLLATE NOCASE ORDER BY count DESC`,
+    )
+    .all(storeId) as Row[];
+  return rows.map((r) => ({ name: s(r.name), count: n(r.count) }));
+}
+
+/** The live listing for a product in a store, used to price a cart line. */
+export function getListing(storeId: number, productId: number): StoreListing | null {
+  const row = db()
+    .prepare("SELECT * FROM store_listings WHERE store_id = ? AND product_id = ?")
+    .get(storeId, productId) as Row | undefined;
+  if (!row) return null;
+  return {
+    id: n(row.id),
+    storeId: n(row.store_id),
+    productId: n(row.product_id),
+    price: n(row.price_cents),
+    visible: n(row.visible) === 1,
+    createdAt: s(row.created_at),
+  };
+}
+
+export function listStoreListings(storeId: number): (StoreListing & { title: string; masterPrice: number })[] {
+  const rows = db()
+    .prepare(
+      `SELECT sl.*, p.title, p.price_cents AS master_price
+       FROM store_listings sl JOIN products p ON p.id = sl.product_id
+       WHERE sl.store_id = ? ORDER BY sl.id`,
+    )
+    .all(storeId) as Row[];
+  return rows.map(mapListingRow);
+}
+
+function mapListingRow(row: Row): StoreListing & { title: string; masterPrice: number } {
+  return {
+    id: n(row.id),
+    storeId: n(row.store_id),
+    productId: n(row.product_id),
+    price: n(row.price_cents),
+    visible: n(row.visible) === 1,
+    createdAt: s(row.created_at),
+    title: s(row.title),
+    masterPrice: n(row.master_price),
+  };
+}
+
+/** Every listing across every store, for the admin overview in one query. */
+export function listAllListings(): (StoreListing & { title: string; masterPrice: number })[] {
+  const rows = db()
+    .prepare(
+      `SELECT sl.*, p.title, p.price_cents AS master_price
+       FROM store_listings sl JOIN products p ON p.id = sl.product_id
+       ORDER BY sl.store_id ASC, p.title ASC`,
+    )
+    .all() as Row[];
+  return rows.map(mapListingRow);
+}
+
+export function countStoreListings(storeId: number): number {
+  const row = db()
+    .prepare("SELECT COUNT(*) AS c FROM store_listings WHERE store_id = ?")
+    .get(storeId) as Row;
+  return n(row.c);
+}
+
+/**
+ * Add a master product to a store as a listing. Never copies the product row and never
+ * touches its stock, so the catalogue stays the single source of truth.
+ */
+export function createListing(input: {
+  storeId: number;
+  productId: number;
+  price: number;
+}): { ok: true; id: number } | { ok: false; error: string } {
+  if (!Number.isInteger(input.price) || input.price <= 0) {
+    return { ok: false, error: "Enter a retail price in cents above zero." };
+  }
+  const store = getStoreById(input.storeId);
+  if (!store) return { ok: false, error: "That store does not exist." };
+  if (store.isMaster) {
+    return { ok: false, error: "The master store sells the catalogue directly; it needs no listings." };
+  }
+  const product = db().prepare("SELECT id FROM products WHERE id = ?").get(input.productId) as
+    | Row
+    | undefined;
+  if (!product) return { ok: false, error: "That product does not exist." };
+  const existing = getListing(input.storeId, input.productId);
+  if (existing) return { ok: false, error: "That product is already in this store." };
+  try {
+    const info = db()
+      .prepare("INSERT INTO store_listings (store_id, product_id, price_cents) VALUES (?, ?, ?)")
+      .run(input.storeId, input.productId, input.price);
+    return { ok: true, id: Number(info.lastInsertRowid) };
+  } catch {
+    // A concurrent request can win the unique constraint between the check and the insert.
+    return { ok: false, error: "That product is already in this store." };
+  }
+}
+
+export function setListingVisibility(listingId: number, visible: boolean): void {
+  db().prepare("UPDATE store_listings SET visible = ?, updated_at = datetime('now') WHERE id = ?").run(
+    visible ? 1 : 0,
+    listingId,
+  );
+}
+
+export function createStore(input: {
+  slug: string;
+  name: string;
+  tagline?: string;
+  ownerUserId?: number | null;
+}): { ok: true; id: number } | { ok: false; error: string } {
+  const slug = input.slug.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{1,48}$/.test(slug)) {
+    return { ok: false, error: "Use lowercase letters, numbers and dashes for the store address." };
+  }
+  if (!input.name.trim()) return { ok: false, error: "Give the store a name." };
+  if (getStoreBySlug(slug)) return { ok: false, error: "That store address is taken." };
+  try {
+    const info = db()
+      .prepare("INSERT INTO stores (slug, name, tagline, owner_user_id) VALUES (?, ?, ?, ?)")
+      .run(slug, input.name.trim(), input.tagline?.trim() ?? "", input.ownerUserId ?? null);
+    return { ok: true, id: Number(info.lastInsertRowid) };
+  } catch {
+    return { ok: false, error: "That store address is taken." };
+  }
+}

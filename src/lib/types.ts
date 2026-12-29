@@ -32,6 +32,29 @@ export type Product = {
   createdAt: string;
 };
 
+export type Store = {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  isMaster: boolean;
+  ownerUserId: number | null;
+  status: string;
+  themeColor: string;
+  currency: string;
+  createdAt: string;
+};
+
+export type StoreListing = {
+  id: number;
+  storeId: number;
+  productId: number;
+  price: number;
+  visible: boolean;
+  createdAt: string;
+};
+
 export type CartLine = {
   id: number;
   productId: number;

@@ -31,7 +31,7 @@ export function firstParam(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function mapVariant(row: Row): Variant {
+export function mapVariant(row: Row): Variant {
   return {
     id: n(row.id),
     name: s(row.name),
@@ -42,7 +42,7 @@ function mapVariant(row: Row): Variant {
   };
 }
 
-function mapProduct(row: Row, variants: Variant[] = []): Product {
+export function mapProduct(row: Row, variants: Variant[] = []): Product {
   return {
     id: n(row.id),
     slug: s(row.slug),
@@ -69,7 +69,7 @@ function mapProduct(row: Row, variants: Variant[] = []): Product {
   };
 }
 
-const PRODUCT_SELECT = `SELECT p.*, sp.name AS supplier_name FROM products p
+export const PRODUCT_SELECT = `SELECT p.*, sp.name AS supplier_name FROM products p
   LEFT JOIN suppliers sp ON sp.id = p.supplier_id`;
 
 export type ProductQuery = {

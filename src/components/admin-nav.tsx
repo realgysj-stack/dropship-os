@@ -14,6 +14,7 @@ import {
   Plug,
   Settings,
   ShoppingCart,
+  Store,
   Truck,
   Users,
 } from "lucide-react";
@@ -23,6 +24,7 @@ const NAV = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/orders", label: "Orders", icon: ShoppingCart },
   { href: "/admin/products", label: "Products", icon: Package },
+  { href: "/admin/stores", label: "Stores", icon: Store },
   { href: "/admin/suppliers", label: "Suppliers", icon: Truck },
   { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
