@@ -5,6 +5,7 @@ import { getOrderById } from "@/lib/queries";
 import { money, dateTime, marginPercent } from "@/lib/format";
 import { StatusPill } from "@/components/status-pill";
 import { addTrackingAction, updateOrderStatusAction } from "@/app/actions/admin";
+import { DEMO_BADGE_CLASS, DEMO_BADGE_TITLE, isDemoEmail } from "@/lib/demo";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Order detail" };
@@ -51,6 +52,9 @@ export default async function AdminOrderPage({
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-medium tracking-tight tabular">{order.number}</h1>
+            {isDemoEmail(order.email) ? (
+              <span className={DEMO_BADGE_CLASS} title={DEMO_BADGE_TITLE}>Demo</span>
+            ) : null}
             <StatusPill status={order.status} />
             <StatusPill status={order.paymentStatus} />
           </div>

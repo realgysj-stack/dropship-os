@@ -66,7 +66,7 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="shell flex flex-col gap-3 border-t border-line py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-        <p>© {new Date().getFullYear()} Northwind Supply. Demo storefront.</p>
+        <p>© {new Date().getFullYear()} Northwind Supply. All rights reserved.</p>
         <p>Built with Next.js · SQLite · deployed anywhere</p>
       </div>
     </footer>

@@ -44,14 +44,6 @@ export default async function LoginPage() {
           <div className="mt-8">
             <LoginForm />
           </div>
-          {process.env.NODE_ENV !== "production" ? (
-            <div className="mt-6 rounded-xl border border-dashed border-line-strong bg-paper-2 p-4 text-[12px] leading-relaxed text-muted">
-              <p className="font-medium text-ink">Local demo credentials</p>
-              <p className="mt-1 tabular">admin@northwindsupply.com</p>
-              <p className="tabular">ChangeMe123!</p>
-              <p className="mt-2">Set ADMIN_EMAIL and ADMIN_PASSWORD in your environment before deploying.</p>
-            </div>
-          ) : null}
           <Link href="/" className="mt-8 inline-block text-[13px] text-muted hover:text-ink">
             ← Back to storefront
           </Link>

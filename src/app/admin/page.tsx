@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, PackagePlus, RefreshCw, ShoppingBag, Sparkles } from "lucide-react";
 import { getDashboard } from "@/lib/queries";
+import { db } from "@/lib/db";
+import { DEMO_BADGE_CLASS, DEMO_BADGE_TITLE, demoCounts, isDemoEmail, seedingStatus, totalClassifiedRows } from "@/lib/demo";
 import { money, percent, dateTime, relativeTime, compact } from "@/lib/format";
 import { RevenueChart, StatusDonut } from "@/components/charts";
 import { StatusPill } from "@/components/status-pill";
@@ -15,6 +17,10 @@ function delta(current: number, previous: number): number {
 
 export default function AdminDashboard() {
   const d = getDashboard();
+  const demo = demoCounts(db());
+  const classifiedRows = totalClassifiedRows(demo);
+  const seed = seedingStatus();
+  const demoRows = demo.reduce((sum, row) => sum + row.demo, 0);
   const metrics = [
     { label: "Revenue", value: money(d.revenue), change: delta(d.revenue, d.revenuePrev), hint: "last 30 days" },
     { label: "Orders", value: d.orders.toLocaleString(), change: delta(d.orders, d.ordersPrev), hint: `${d.units} units sold` },
@@ -66,6 +72,61 @@ export default function AdminDashboard() {
         ))}
       </div>
 
+      <div className="mt-3 admin-card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[13px] font-medium">Demo data</p>
+            <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-muted">
+              {demoRows > 0
+                ? `${demoRows.toLocaleString()} seeded rows sit alongside real activity so a fresh install has something to show. These labels are console-only: customers never see them.`
+                : "No seeded rows are in this database. Customers never see demo labels in any case."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/orders?q=example.com" className="pill border border-[#e6e4dd] bg-white text-ink-soft hover:border-ink">
+              View demo orders
+            </Link>
+            <Link href="/admin/customers?q=example.com" className="pill border border-[#e6e4dd] bg-white text-ink-soft hover:border-ink">
+              View demo customers
+            </Link>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-2 sm:grid-cols-3">
+          {demo.map((row) => (
+            <div key={row.table} className="rounded-lg border border-[#e6e4dd] px-3 py-2.5">
+              <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted">{row.label}</p>
+              <p className="mt-1 text-[15px] font-medium tabular">
+                {row.demo.toLocaleString()}
+                <span className="text-[11px] font-normal text-muted"> demo of {row.total.toLocaleString()}</span>
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-4 grid gap-3 border-t border-[#efede7] pt-3 text-[11.5px] leading-relaxed text-muted sm:grid-cols-2">
+          <p>
+            <span className="font-medium text-ink">What counts as demo.</span> A row is demo when its email address ends in the
+            @example.com domain, the address the seed gives every seeded customer and reuses on their orders. Products and
+            suppliers carry no marker in the seed, so they are not counted.
+          </p>
+          <p>
+            <span className="font-medium text-ink">How to clear it.</span> There is no in-app purge. Locally,{" "}
+            <code className="rounded bg-paper-2 px-1">npm run db:reset</code> deletes the SQLite file and reseeds it. In
+            production, delete the rows whose email ends in @example.com, or start from a clean database.
+          </p>
+        </div>
+
+        {seed.disabled && seed.reason ? (
+          <p className="mt-3 rounded-lg bg-[#fbf0dc] px-3 py-2 text-[11.5px] leading-relaxed text-[#8a5a12]">{seed.reason}</p>
+        ) : classifiedRows === 0 ? (
+          <p className="mt-3 rounded-lg bg-paper-2 px-3 py-2 text-[11.5px] leading-relaxed text-muted">
+            This database has no customer or order rows yet, so every count reads zero because there is nothing to classify.
+            A development run seeds the demo store on first boot.
+          </p>
+        ) : null}
+      </div>
+
       <div className="mt-3 grid gap-3 lg:grid-cols-[1.65fr_1fr]">
         <div className="admin-card p-5">
           <div className="flex items-center justify-between">
@@ -112,9 +173,14 @@ export default function AdminDashboard() {
                 {d.recentOrders.map((o) => (
                   <tr key={o.id}>
                     <td>
-                      <Link href={`/admin/orders/${o.id}`} className="font-medium tabular hover:text-ember">
-                        {o.number}
-                      </Link>
+                      <div className="flex items-center gap-1.5">
+                        <Link href={`/admin/orders/${o.id}`} className="font-medium tabular hover:text-ember">
+                          {o.number}
+                        </Link>
+                        {isDemoEmail(o.email) ? (
+                          <span className={DEMO_BADGE_CLASS} title={DEMO_BADGE_TITLE}>Demo</span>
+                        ) : null}
+                      </div>
                     </td>
                     <td>
                       <p className="text-[13px]">{o.customerName}</p>

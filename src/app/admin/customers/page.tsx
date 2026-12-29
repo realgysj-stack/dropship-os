@@ -1,5 +1,6 @@
 import { Search, UserRound } from "lucide-react";
 import { listCustomers, firstParam } from "@/lib/queries";
+import { DEMO_BADGE_CLASS, DEMO_BADGE_TITLE, isDemoEmail } from "@/lib/demo";
 import { money, dateShort } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +53,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                         {c.name.slice(0, 1)}
                       </span>
                       <div>
-                        <p className="text-[13px] font-medium">{c.name}</p>
+                        <p className="flex items-center gap-1.5 text-[13px] font-medium">
+                          {c.name}
+                          {isDemoEmail(c.email) ? (
+                            <span className={DEMO_BADGE_CLASS} title={DEMO_BADGE_TITLE}>Demo</span>
+                          ) : null}
+                        </p>
                         <p className="text-[11px] text-muted">{c.email}</p>
                       </div>
                     </div>

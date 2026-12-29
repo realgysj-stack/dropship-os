@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, PackageSearch } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { getOrderByNumber, firstParam } from "@/lib/queries";
 import { money, dateShort } from "@/lib/format";
 import { StatusPill } from "@/components/status-pill";
@@ -61,16 +61,6 @@ export default async function TrackPage({
           <Link href={`/order/${order.number}?email=${encodeURIComponent(order.email)}`} className="btn btn-outline btn-sm mt-5">
             View full order <ArrowRight className="size-3.5" />
           </Link>
-        </div>
-      ) : null}
-
-      {!searched ? (
-        <div className="mt-10 flex items-start gap-3 rounded-2xl bg-paper-2 p-5 text-[13px] text-muted">
-          <PackageSearch className="mt-0.5 size-4 shrink-0" />
-          <p>
-            Demo orders are seeded — try <span className="font-medium text-ink">NW-10422</span> with{" "}
-            <span className="font-medium text-ink">amelia.hart@example.com</span>.
-          </p>
         </div>
       ) : null}
     </div>

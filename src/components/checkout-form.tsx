@@ -58,7 +58,7 @@ function SubmitButton({ total }: { total: string }) {
   return (
     <button type="submit" className="btn btn-dark btn-block mt-2" disabled={pending}>
       <Lock className="size-4" />
-      {pending ? "Placing order…" : `Pay ${total}`}
+      {pending ? "Placing order…" : `Place order · ${total}`}
     </button>
   );
 }
@@ -110,10 +110,10 @@ export function CheckoutForm({ total }: { total: string }) {
       <section>
         <h2 className="text-lg">Payment</h2>
         <div className="mt-4 rounded-xl border border-dashed border-line-strong bg-paper-2 p-4 text-[13px] leading-relaxed text-muted">
-          <p className="font-medium text-ink">Demo checkout</p>
+          <p className="font-medium text-ink">No payment is taken online</p>
           <p className="mt-1">
-            No card is charged. Add your Stripe keys to <code className="rounded bg-white px-1 py-0.5 text-[12px]">.env.local</code> and
-            wire the payment intent in <code className="rounded bg-white px-1 py-0.5 text-[12px]">placeOrderAction</code> to go live.
+            This checkout records your order without collecting card details, and nothing is charged when you place it.
+            Your order number appears on the confirmation page as soon as the order is placed.
           </p>
         </div>
         <SubmitButton total={total} />

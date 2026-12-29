@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { listOrders, firstParam } from "@/lib/queries";
+import { DEMO_BADGE_CLASS, DEMO_BADGE_TITLE, isDemoEmail } from "@/lib/demo";
 import { money, dateTime } from "@/lib/format";
 import { StatusPill } from "@/components/status-pill";
 
@@ -70,9 +71,14 @@ export default async function AdminOrdersPage({
               {orders.map((o) => (
                 <tr key={o.id}>
                   <td>
-                    <Link href={`/admin/orders/${o.id}`} className="font-medium tabular hover:text-ember">
-                      {o.number}
-                    </Link>
+                    <div className="flex items-center gap-1.5">
+                      <Link href={`/admin/orders/${o.id}`} className="font-medium tabular hover:text-ember">
+                        {o.number}
+                      </Link>
+                      {isDemoEmail(o.email) ? (
+                        <span className={DEMO_BADGE_CLASS} title={DEMO_BADGE_TITLE}>Demo</span>
+                      ) : null}
+                    </div>
                   </td>
                   <td>
                     <p className="text-[13px]">{o.customerName}</p>

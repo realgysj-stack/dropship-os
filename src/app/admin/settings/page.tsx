@@ -22,13 +22,25 @@ export default function SettingsPage() {
       <div className="mt-3 max-w-3xl rounded-xl border border-[#e6e4dd] bg-white p-5 text-[12px] leading-relaxed text-muted">
         <p className="font-medium text-ink">What still needs connecting</p>
         <ul className="mt-2 space-y-1.5">
-          <li>• Stripe keys for live card payments — checkout runs in demo mode until then.</li>
+          <li>• Stripe keys for live card payments — until then, checkout records orders without charging a card.</li>
           <li>• A supplier API key (CJ, Zendrop, Spocket or AliExpress) to transmit real purchase orders.</li>
           <li>• Resend or SMTP credentials for transactional email and tracking notifications.</li>
           <li>• Object storage for product image uploads — paste URLs for now.</li>
         </ul>
         <p className="mt-3">Each of these is read from environment variables documented in <code className="rounded bg-paper-2 px-1">.env.example</code>.</p>
       </div>
+
+      {process.env.NODE_ENV !== "production" ? (
+        <div className="mt-3 max-w-3xl rounded-xl border border-dashed border-line-strong bg-paper-2 p-5 text-[12px] leading-relaxed text-muted">
+          <p className="font-medium text-ink">Local development sign-in</p>
+          <p className="mt-1 tabular">admin@northwindsupply.com</p>
+          <p className="tabular">ChangeMe123!</p>
+          <p className="mt-2">
+            These credentials only exist in development. Set ADMIN_EMAIL and ADMIN_PASSWORD before deploying; the seed never
+            falls back to them in production.
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -583,6 +583,36 @@ export function setSettings(patch: Partial<StoreSettings>) {
   return next;
 }
 
+/** Stored as JSON under the `setup-progress` settings key: { completed: string[] }. */
+const SETUP_PROGRESS_KEY = "setup-progress";
+
+export function getSetupProgress(): string[] {
+  const row = db().prepare("SELECT value FROM settings WHERE key = ?").get(SETUP_PROGRESS_KEY) as Row | undefined;
+  if (!row) return [];
+  const parsed = parseJson<{ completed?: unknown }>(row.value, {});
+  if (!Array.isArray(parsed.completed)) return [];
+  const seen = new Set<string>();
+  for (const item of parsed.completed) {
+    if (typeof item === "string" && item.length > 0 && item.length <= 120) seen.add(item);
+  }
+  return [...seen];
+}
+
+/** Marks one checklist step done or not done. Returns the full completed list after the write. */
+export function setSetupStepCompleted(stepId: string, done: boolean): string[] {
+  const key = stepId.trim();
+  if (!key || key.length > 120) throw new Error("Invalid setup step id.");
+  const current = new Set(getSetupProgress());
+  if (done) current.add(key);
+  else current.delete(key);
+  const completed = [...current].sort();
+  db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(
+    SETUP_PROGRESS_KEY,
+    JSON.stringify({ completed }),
+  );
+  return completed;
+}
+
 /** Revenue, cost, profit and margin for the last N days — cheap enough for dashboards. */
 export function getWindowSummary(days = 30) {
   const row = db()

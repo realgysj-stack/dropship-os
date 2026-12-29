@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   Boxes,
+  Compass,
   LayoutDashboard,
   LogOut,
   Package,
@@ -24,6 +25,7 @@ const NAV = [
   { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/admin/discounts", label: "Discounts", icon: Percent },
+  { href: "/admin/setup", label: "Setup", icon: Compass },
   { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 
