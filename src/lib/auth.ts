@@ -95,9 +95,13 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   return row ?? null;
 }
 
+const STAFF_ROLES = new Set(["owner", "admin"]);
+
 export async function requireUser(): Promise<SessionUser> {
   const user = await getSessionUser();
   if (!user) redirect("/login");
+  // Authentication alone is not authorisation: only staff roles reach the console.
+  if (!STAFF_ROLES.has(user.role)) redirect("/");
   return user;
 }
 

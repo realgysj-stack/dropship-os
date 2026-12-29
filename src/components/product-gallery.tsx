@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 export function ProductGallery({ images, title }: { images: string[]; title: string }) {
-  const gallery = images.length ? images : [""];
+  const gallery = images.filter((src) => Boolean(src));
   const [active, setActive] = useState(0);
   const current = gallery[Math.min(active, gallery.length - 1)];
 
@@ -27,8 +27,14 @@ export function ProductGallery({ images, title }: { images: string[]; title: str
         ))}
       </div>
       <div className="order-1 overflow-hidden rounded-3xl border border-line bg-paper-2 sm:order-2">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={current} alt={title} className="aspect-square w-full object-cover" />
+        {current ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={current} alt={title} className="aspect-square w-full object-cover" />
+        ) : (
+          <div className="grid aspect-square w-full place-items-center bg-paper-2 text-[12px] uppercase tracking-[0.18em] text-muted">
+            No image yet
+          </div>
+        )}
       </div>
     </div>
   );

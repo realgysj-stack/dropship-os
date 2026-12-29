@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
-import { listOrders } from "@/lib/queries";
+import { listOrders, firstParam } from "@/lib/queries";
 import { money, dateTime } from "@/lib/format";
 import { StatusPill } from "@/components/status-pill";
 
@@ -16,7 +16,7 @@ export default async function AdminOrdersPage({
 }) {
   const params = await searchParams;
   const status = params.status && TABS.includes(params.status) ? params.status : "all";
-  const q = params.q ?? "";
+  const q = firstParam(params.q) ?? "";
   const orders = listOrders({ status, search: q, limit: 120 });
   const revenue = orders.filter((o) => o.status !== "cancelled").reduce((sum, o) => sum + o.total, 0);
 
@@ -26,7 +26,7 @@ export default async function AdminOrdersPage({
         <div>
           <p className="text-[11px] uppercase tracking-[0.2em] text-muted">Orders</p>
           <h1 className="mt-1.5 text-2xl font-medium tracking-tight">{orders.length} orders</h1>
-          <p className="mt-1 text-[13px] text-muted">{money(revenue)} in revenue across this view</p>
+          <p className="mt-1 text-[13px] text-muted">{money(revenue)} collected across this view (incl. tax & shipping)</p>
         </div>
         <form className="flex items-center gap-2">
           {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}

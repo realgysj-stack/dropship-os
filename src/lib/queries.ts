@@ -195,7 +195,7 @@ export function listOrders(opts: { status?: string; search?: string; limit?: num
     clauses.push("o.status = ?");
     params.push(opts.status);
   }
-  if (opts.email) {
+  if (typeof opts.email === "string" && opts.email) {
     clauses.push("LOWER(o.email) = LOWER(?)");
     params.push(opts.email);
   }
@@ -218,7 +218,7 @@ export function listOrders(opts: { status?: string; search?: string; limit?: num
 export function getOrderByNumber(number: string, email?: string): OrderDetail | null {
   const params: unknown[] = [number];
   let sql = "SELECT o.*, 0 AS item_count FROM orders o WHERE o.number = ?";
-  if (email) {
+  if (typeof email === "string" && email) {
     sql += " AND LOWER(o.email) = LOWER(?)";
     params.push(email);
   }
@@ -290,6 +290,7 @@ export type DashboardData = {
   statusBreakdown: { status: string; count: number }[];
   recentOrders: OrderSummary[];
   lowStock: { id: number; title: string; slug: string; inventory: number }[];
+  lowStockThreshold: number;
   supplierLoad: { name: string; orders: number; revenue: number; rating: number; country: string }[];
   events: { id: number; type: string; message: string; createdAt: string }[];
 };
@@ -299,7 +300,7 @@ export function getDashboard(): DashboardData {
   const agg = (from: number, to: number) => {
     const row = database
       .prepare(
-        `SELECT COALESCE(SUM(total_cents),0) AS revenue, COALESCE(SUM(cost_cents),0) AS cost,
+        `SELECT COALESCE(SUM(subtotal_cents - discount_cents),0) AS revenue, COALESCE(SUM(cost_cents),0) AS cost,
                 COUNT(*) AS orders, COALESCE(SUM(CASE WHEN status != 'cancelled' THEN 1 ELSE 0 END),0) AS valid
          FROM orders WHERE status != 'cancelled'
            AND created_at >= datetime('now', ?) AND created_at < datetime('now', ?)`,
@@ -310,12 +311,12 @@ export function getDashboard(): DashboardData {
     return { revenue, cost: n(row.cost), orders, aov: orders ? Math.round(revenue / orders) : 0 };
   };
 
-  const current = agg(30, 0);
-  const previous = agg(60, 30);
+  const current = agg(29, 0);
+  const previous = agg(59, 29);
 
   const seriesRows = database
     .prepare(
-      `SELECT date(created_at) AS d, COALESCE(SUM(total_cents),0) AS revenue, COUNT(*) AS orders
+      `SELECT date(created_at) AS d, COALESCE(SUM(subtotal_cents - discount_cents),0) AS revenue, COUNT(*) AS orders
        FROM orders WHERE status != 'cancelled' AND created_at >= datetime('now','-29 days')
        GROUP BY date(created_at) ORDER BY d`,
     )
@@ -343,12 +344,13 @@ export function getDashboard(): DashboardData {
     database.prepare("SELECT status, COUNT(*) AS count FROM orders GROUP BY status ORDER BY count DESC").all() as Row[]
   ).map((r) => ({ status: s(r.status), count: n(r.count) }));
 
+  const lowStockThreshold = Number(getSettings().lowStockThreshold) || 25;
   const lowStock = (
     database
       .prepare(
         "SELECT id, title, slug, inventory FROM products WHERE status = 'active' AND inventory < ? ORDER BY inventory ASC LIMIT 5",
       )
-      .all(Number(getSettings().lowStockThreshold) || 25) as Row[]
+      .all(lowStockThreshold) as Row[]
   ).map((r) => ({ id: n(r.id), title: s(r.title), slug: s(r.slug), inventory: n(r.inventory) }));
 
   const supplierLoad = (
@@ -358,7 +360,7 @@ export function getDashboard(): DashboardData {
                 COALESCE(SUM(oi.qty * oi.unit_price_cents),0) AS revenue
          FROM suppliers sp
          LEFT JOIN order_items oi ON oi.supplier_id = sp.id
-         LEFT JOIN orders o ON o.id = oi.order_id AND o.status != 'cancelled'
+         LEFT JOIN orders o ON o.id = oi.order_id
          GROUP BY sp.id ORDER BY revenue DESC`,
       )
       .all() as Row[]
@@ -382,6 +384,7 @@ export function getDashboard(): DashboardData {
     .get() as Row;
 
   return {
+    lowStockThreshold,
     revenue: current.revenue,
     revenuePrev: previous.revenue,
     orders: current.orders,
@@ -584,7 +587,7 @@ export function getAnalytics() {
   const database = db();
   const months = database
     .prepare(
-      `SELECT strftime('%Y-%m', created_at) AS month, COALESCE(SUM(total_cents),0) AS revenue,
+      `SELECT strftime('%Y-%m', created_at) AS month, COALESCE(SUM(subtotal_cents - discount_cents),0) AS revenue,
               COALESCE(SUM(cost_cents),0) AS cost, COUNT(*) AS orders
        FROM orders WHERE status != 'cancelled' GROUP BY month ORDER BY month`,
     )

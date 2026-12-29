@@ -15,6 +15,7 @@ function Field({
   type = "text",
   autoComplete,
   error,
+  value,
   className = "",
   required = true,
 }: {
@@ -24,6 +25,7 @@ function Field({
   type?: string;
   autoComplete?: string;
   error?: string;
+  value?: string;
   className?: string;
   required?: boolean;
 }) {
@@ -35,6 +37,7 @@ function Field({
         name={name}
         type={type}
         placeholder={placeholder}
+        defaultValue={value}
         autoComplete={autoComplete}
         required={required}
         aria-invalid={error ? true : undefined}
@@ -42,7 +45,7 @@ function Field({
         className={`field ${error ? "border-ember" : ""}`}
       />
       {error ? (
-        <p id={`${name}-error`} className="mt-1 text-[12px] text-ember">
+        <p id={`${name}-error`} role="alert" className="mt-1 text-[12px] text-ember">
           {error}
         </p>
       ) : null}
@@ -63,31 +66,32 @@ function SubmitButton({ total }: { total: string }) {
 export function CheckoutForm({ total }: { total: string }) {
   const [state, formAction] = useActionState<CheckoutState, FormData>(placeOrderAction, {});
   const errors = state.fieldErrors ?? {};
+  const values = state.values ?? {};
 
   return (
     <form action={formAction} className="space-y-8" noValidate>
       {state.error ? (
-        <p className="rounded-xl bg-[#f7e4e1] px-4 py-3 text-sm text-[#a33a26]">{state.error}</p>
+        <p role="alert" className="rounded-xl bg-[#f7e4e1] px-4 py-3 text-sm text-[#a33a26]">{state.error}</p>
       ) : null}
 
       <section>
         <h2 className="text-lg">Contact</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Field name="name" label="Full name" placeholder="Amelia Hart" autoComplete="name" error={errors.name} />
-          <Field name="email" label="Email" type="email" placeholder="you@example.com" autoComplete="email" error={errors.email} />
+          <Field name="name" label="Full name" placeholder="Amelia Hart" autoComplete="name" error={errors.name} value={values.name} />
+          <Field name="email" label="Email" type="email" placeholder="you@example.com" autoComplete="email" error={errors.email} value={values.email} />
         </div>
       </section>
 
       <section>
         <h2 className="text-lg">Shipping address</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Field name="line1" label="Street address" placeholder="42 Market Street" autoComplete="address-line1" error={errors.line1} className="sm:col-span-2" />
-          <Field name="city" label="City" placeholder="Austin" autoComplete="address-level2" error={errors.city} />
-          <Field name="region" label="State / region" placeholder="TX" autoComplete="address-level1" error={errors.region} required={false} />
-          <Field name="postal" label="Postal code" placeholder="78701" autoComplete="postal-code" error={errors.postal} />
+          <Field name="line1" label="Street address" placeholder="42 Market Street" autoComplete="address-line1" error={errors.line1} className="sm:col-span-2" value={values.line1} />
+          <Field name="city" label="City" placeholder="Austin" autoComplete="address-level2" error={errors.city} value={values.city} />
+          <Field name="region" label="State / region" placeholder="TX" autoComplete="address-level1" error={errors.region} required={false} value={values.region} />
+          <Field name="postal" label="Postal code" placeholder="78701" autoComplete="postal-code" error={errors.postal} value={values.postal} />
           <div>
             <label htmlFor="country" className="label">Country</label>
-            <select id="country" name="country" defaultValue="US" className="field" aria-invalid={errors.country ? true : undefined}>
+            <select id="country" name="country" defaultValue={values.country || "US"} className="field" aria-invalid={errors.country ? true : undefined}>
               {COUNTRIES.map(([code, label]) => (
                 <option key={code} value={code}>
                   {label}
@@ -98,7 +102,7 @@ export function CheckoutForm({ total }: { total: string }) {
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="notes" className="label">Delivery notes (optional)</label>
-            <textarea id="notes" name="notes" rows={2} className="field" placeholder="Leave with the concierge" />
+            <textarea id="notes" name="notes" rows={2} defaultValue={values.notes} className="field" placeholder="Leave with the concierge" />
           </div>
         </div>
       </section>

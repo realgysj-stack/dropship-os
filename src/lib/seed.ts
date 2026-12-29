@@ -136,8 +136,8 @@ const PRODUCTS: SeedProduct[] = [
     inventory: 92,
     rating: 4.8,
     reviews: 954,
-    hero: U("photo-1602874801006-e26c8e2b4f18"),
-    gallery: [U("photo-1545156521-77bd85671d30"), U("photo-1616486338812-3dadae4b4ace")],
+    hero: U("photo-1545156521-77bd85671d30"),
+    gallery: [U("photo-1616486338812-3dadae4b4ace")],
     features: ["12-hour ultrasonic mist", "Hand-glazed stoneware", "Auto shut-off", "300ml reservoir"],
   },
   {

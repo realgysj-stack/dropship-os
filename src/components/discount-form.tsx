@@ -29,11 +29,12 @@ export function DiscountForm() {
         </div>
         <div>
           <label htmlFor="type" className="label">Type</label>
-          <select id="type" name="type" defaultValue="percent" className="field h-10 text-[13px]">
+          <select id="type" name="type" defaultValue="percent" className={`field h-10 text-[13px] ${errors.type ? "border-ember" : ""}`} aria-invalid={errors.type ? true : undefined}>
             <option value="percent">Percent off</option>
             <option value="fixed">Fixed amount off</option>
             <option value="shipping">Free shipping</option>
           </select>
+          {errors.type ? <p className="mt-1 text-[11px] text-ember">{errors.type}</p> : null}
         </div>
         <div>
           <label htmlFor="value" className="label">Value</label>
@@ -42,7 +43,8 @@ export function DiscountForm() {
         </div>
         <div>
           <label htmlFor="minSubtotal" className="label">Min spend (USD)</label>
-          <input id="minSubtotal" name="minSubtotal" type="number" step="1" placeholder="0" className="field h-10 text-[13px]" />
+          <input id="minSubtotal" name="minSubtotal" type="number" step="1" placeholder="0" className={`field h-10 text-[13px] ${errors.minSubtotal ? "border-ember" : ""}`} aria-invalid={errors.minSubtotal ? true : undefined} />
+          {errors.minSubtotal ? <p className="mt-1 text-[11px] text-ember">{errors.minSubtotal}</p> : null}
         </div>
       </div>
       <div className="mt-4 flex items-center justify-between gap-3">

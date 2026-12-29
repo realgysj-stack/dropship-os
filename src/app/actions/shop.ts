@@ -134,7 +134,8 @@ export async function applyDiscountAction(formData: FormData) {
   const totals = await cartTotals();
   const result = evaluateDiscount(code, totals.subtotal);
   if (result.message || !result.code) {
-    jar.delete(DISCOUNT_COOKIE);
+    // Keep a working code when the shopper mistypes a new one.
+    if (!jar.get(DISCOUNT_COOKIE)?.value) jar.delete(DISCOUNT_COOKIE);
     revalidatePath("/cart");
     redirect(`/cart?discount_error=${encodeURIComponent(result.message ?? "That code isn't valid.")}`);
   }
@@ -143,7 +144,7 @@ export async function applyDiscountAction(formData: FormData) {
   redirect("/cart?discount_applied=1");
 }
 
-export type CheckoutState = { error?: string; fieldErrors?: Record<string, string> };
+export type CheckoutState = { error?: string; fieldErrors?: Record<string, string>; values?: Record<string, string> };
 
 class OrderError extends Error {}
 
@@ -158,6 +159,8 @@ export async function placeOrderAction(_prev: CheckoutState, formData: FormData)
   const country = get("country");
   const notes = get("notes").slice(0, 500);
 
+  const values = { name: fullName, email, line1, city, region, postal, country, notes };
+
   const fieldErrors: Record<string, string> = {};
   if (fullName.length < 2) fieldErrors.name = "Enter your full name.";
   if (!EMAIL_RE.test(email)) fieldErrors.email = "Enter a valid email address.";
@@ -165,10 +168,10 @@ export async function placeOrderAction(_prev: CheckoutState, formData: FormData)
   if (city.length < 2) fieldErrors.city = "Enter your city.";
   if (postal.length < 3) fieldErrors.postal = "Enter your postal code.";
   if (!country || !isSupportedCountry(country)) fieldErrors.country = "Select a country we ship to.";
-  if (Object.keys(fieldErrors).length) return { fieldErrors };
+  if (Object.keys(fieldErrors).length) return { fieldErrors, values };
 
   const cartId = await readCartId();
-  if (!cartId) return { error: "Your cart is empty." };
+  if (!cartId) return { error: "Your cart is empty.", values };
 
   const settings = getSettings();
   const jar = await cookies();

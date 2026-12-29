@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Search, SlidersHorizontal } from "lucide-react";
-import { getCategories, listProducts, type ProductQuery } from "@/lib/queries";
+import { firstParam, getCategories, listProducts, type ProductQuery } from "@/lib/queries";
 import { ProductCard } from "@/components/product-card";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +21,9 @@ export default async function ProductsPage({
   searchParams: Promise<{ category?: string; sort?: string; q?: string }>;
 }) {
   const params = await searchParams;
-  const category = params.category ?? "All";
-  const sort = (SORTS.find((s) => s.key === params.sort)?.key ?? "featured") as NonNullable<ProductQuery["sort"]>;
-  const q = params.q ?? "";
+  const category = firstParam(params.category) ?? "All";
+  const sort = (SORTS.find((s) => s.key === firstParam(params.sort))?.key ?? "featured") as NonNullable<ProductQuery["sort"]>;
+  const q = firstParam(params.q) ?? "";
 
   const [products, categories] = [listProducts({ category, sort, search: q }), getCategories()];
   const total = getCategories().reduce((sum, c) => sum + c.count, 0);

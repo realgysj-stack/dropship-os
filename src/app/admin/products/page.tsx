@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PackagePlus, Search } from "lucide-react";
-import { adminProducts, listSuppliers } from "@/lib/queries";
+import { adminProducts, getSettings, listSuppliers } from "@/lib/queries";
 import { money, marginPercent } from "@/lib/format";
 import { StatusPill } from "@/components/status-pill";
 
@@ -11,7 +11,8 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const { q } = await searchParams;
   const products = adminProducts(q);
   const suppliers = listSuppliers();
-  const lowStock = products.filter((p) => p.inventory < 25 && p.status === "active").length;
+  const lowStockThreshold = getSettings().lowStockThreshold;
+  const lowStock = products.filter((p) => p.inventory < lowStockThreshold && p.status === "active").length;
 
   return (
     <div className="px-5 py-7 sm:px-8">
@@ -72,7 +73,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                   <td className="text-right tabular text-muted">{money(p.cost)}</td>
                   <td className="text-right tabular">{marginPercent(p.price, p.cost).toFixed(0)}%</td>
                   <td className="text-right">
-                    <span className={`tabular ${p.inventory < 25 ? "font-medium text-ember" : ""}`}>{p.inventory}</span>
+                    <span className={`tabular ${p.inventory < lowStockThreshold ? "font-medium text-ember" : ""}`}>{p.inventory}</span>
                   </td>
                   <td className="text-right tabular text-muted">{p.unitsSold}</td>
                   <td><StatusPill status={p.status} /></td>

@@ -48,11 +48,13 @@ export function SettingsForm({ settings }: { settings: StoreSettings }) {
           </div>
           <div>
             <label htmlFor="freeShippingThreshold" className="label">Free shipping over (USD)</label>
-            <input id="freeShippingThreshold" name="freeShippingThreshold" type="number" step="1" min="0" defaultValue={(settings.freeShippingThreshold / 100).toFixed(0)} className="field" />
+            <input id="freeShippingThreshold" name="freeShippingThreshold" type="number" step="1" min="0" defaultValue={(settings.freeShippingThreshold / 100).toFixed(0)} className={`field ${errors.freeShippingThreshold ? "border-ember" : ""}`} aria-invalid={errors.freeShippingThreshold ? true : undefined} />
+            {errors.freeShippingThreshold ? <p className="mt-1 text-[11.5px] text-ember">{errors.freeShippingThreshold}</p> : null}
           </div>
           <div>
             <label htmlFor="lowStockThreshold" className="label">Low stock threshold (units)</label>
-            <input id="lowStockThreshold" name="lowStockThreshold" type="number" step="1" min="0" defaultValue={settings.lowStockThreshold} className="field" />
+            <input id="lowStockThreshold" name="lowStockThreshold" type="number" step="1" min="0" defaultValue={settings.lowStockThreshold} className={`field ${errors.lowStockThreshold ? "border-ember" : ""}`} aria-invalid={errors.lowStockThreshold ? true : undefined} />
+            {errors.lowStockThreshold ? <p className="mt-1 text-[11.5px] text-ember">{errors.lowStockThreshold}</p> : null}
           </div>
           <div>
             <label htmlFor="taxRate" className="label">Tax rate (%)</label>

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, PackageSearch } from "lucide-react";
-import { getOrderByNumber } from "@/lib/queries";
+import { getOrderByNumber, firstParam } from "@/lib/queries";
 import { money, dateShort } from "@/lib/format";
 import { StatusPill } from "@/components/status-pill";
 import { OrderTimeline } from "@/components/order-timeline";
@@ -14,8 +14,8 @@ export default async function TrackPage({
   searchParams: Promise<{ number?: string; email?: string }>;
 }) {
   const params = await searchParams;
-  const number = params.number?.trim();
-  const email = params.email?.trim();
+  const number = firstParam(params.number)?.trim();
+  const email = firstParam(params.email)?.trim();
   const order = number && email ? getOrderByNumber(number, email) : null;
   const searched = Boolean(number && email);
 
@@ -68,7 +68,7 @@ export default async function TrackPage({
         <div className="mt-10 flex items-start gap-3 rounded-2xl bg-paper-2 p-5 text-[13px] text-muted">
           <PackageSearch className="mt-0.5 size-4 shrink-0" />
           <p>
-            Demo orders are seeded — try <span className="font-medium text-ink">NW-10420</span> with{" "}
+            Demo orders are seeded — try <span className="font-medium text-ink">NW-10422</span> with{" "}
             <span className="font-medium text-ink">amelia.hart@example.com</span>.
           </p>
         </div>

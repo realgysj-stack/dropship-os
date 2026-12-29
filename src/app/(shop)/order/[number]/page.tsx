@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, CheckCircle2, MapPin, Package, Truck } from "lucide-react";
-import { getOrderByNumber } from "@/lib/queries";
+import { getOrderByNumber, firstParam } from "@/lib/queries";
 import { money } from "@/lib/format";
 import { StatusPill } from "@/components/status-pill";
 import { OrderTimeline } from "@/components/order-timeline";
@@ -17,7 +17,7 @@ export default async function OrderPage({
   searchParams: Promise<{ email?: string }>;
 }) {
   const { number } = await params;
-  const { email } = await searchParams;
+  const email = firstParam((await searchParams).email);
   if (!email) {
     return (
       <div className="shell max-w-md py-24 text-center">

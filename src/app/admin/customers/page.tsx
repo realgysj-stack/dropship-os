@@ -1,12 +1,12 @@
 import { Search, UserRound } from "lucide-react";
-import { listCustomers } from "@/lib/queries";
+import { listCustomers, firstParam } from "@/lib/queries";
 import { money, dateShort } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Customers" };
 
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { q } = await searchParams;
+  const q = firstParam((await searchParams).q);
   const customers = listCustomers(q);
   const totalSpent = customers.reduce((sum, c) => sum + c.spent, 0);
   const repeat = customers.filter((c) => c.orders > 1).length;

@@ -40,16 +40,18 @@ export default async function LoginPage() {
             <Link href="/" className="display text-2xl">Northwind<span className="text-ember">.</span></Link>
           </div>
           <h1 className="mt-8 text-3xl lg:mt-0">Sign in</h1>
-          <p className="mt-2 text-sm text-muted">Use the demo owner account or your own credentials.</p>
+          <p className="mt-2 text-sm text-muted">Sign in to manage the store.</p>
           <div className="mt-8">
             <LoginForm />
           </div>
-          <div className="mt-6 rounded-xl border border-dashed border-line-strong bg-paper-2 p-4 text-[12px] leading-relaxed text-muted">
-            <p className="font-medium text-ink">Demo credentials</p>
-            <p className="mt-1 tabular">admin@northwindsupply.com</p>
-            <p className="tabular">ChangeMe123!</p>
-            <p className="mt-2">Change these in <code className="rounded bg-white px-1">.env.local</code> before you deploy.</p>
-          </div>
+          {process.env.NODE_ENV !== "production" ? (
+            <div className="mt-6 rounded-xl border border-dashed border-line-strong bg-paper-2 p-4 text-[12px] leading-relaxed text-muted">
+              <p className="font-medium text-ink">Local demo credentials</p>
+              <p className="mt-1 tabular">admin@northwindsupply.com</p>
+              <p className="tabular">ChangeMe123!</p>
+              <p className="mt-2">Set ADMIN_EMAIL and ADMIN_PASSWORD in your environment before deploying.</p>
+            </div>
+          ) : null}
           <Link href="/" className="mt-8 inline-block text-[13px] text-muted hover:text-ink">
             ← Back to storefront
           </Link>

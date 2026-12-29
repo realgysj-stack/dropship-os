@@ -202,7 +202,7 @@ export default function AdminDashboard() {
                 <Link href={`/admin/products/${p.id}`} className="min-w-0 flex-1 truncate text-[12.5px] hover:text-ember">
                   {p.title}
                 </Link>
-                <span className={`pill ${p.inventory < 20 ? "bg-[#f7e4e1] text-[#a33a26]" : "bg-[#fbf0dc] text-[#8a5a12]"}`}>
+                <span className={`pill ${p.inventory <= Math.max(0, Math.round(d.lowStockThreshold / 2)) ? "bg-[#f7e4e1] text-[#a33a26]" : "bg-[#fbf0dc] text-[#8a5a12]"}`}>
                   {p.inventory} left
                 </span>
               </li>

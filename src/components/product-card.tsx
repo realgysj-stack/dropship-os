@@ -15,7 +15,7 @@ export function ProductCard({ product, priority = false }: { product: Product; p
           // eslint-disable-next-line @next/next/no-img-element
           <img src={product.hero} alt={product.title} loading={priority ? "eager" : "lazy"} />
         ) : null}
-        {badge ? (
+        {badge && product.inventory > 0 ? (
           <span className="pill absolute left-3 top-3 bg-white/90 text-ink backdrop-blur">{badge}</span>
         ) : null}
         {product.inventory === 0 ? (

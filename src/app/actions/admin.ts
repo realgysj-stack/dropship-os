@@ -130,10 +130,12 @@ export async function saveProductAction(_prev: FormState, formData: FormData): P
   const fieldErrors: Record<string, string> = {};
   if (title.length < 3) fieldErrors.title = "Title needs at least 3 characters.";
   if (!category) fieldErrors.category = "Pick a category.";
-  if (!Number.isFinite(price) || price <= 0) fieldErrors.price = "Price must be greater than zero.";
-  if (!Number.isFinite(cost) || cost < 0) fieldErrors.cost = "Cost can't be negative.";
-  if (!Number.isFinite(inventory) || inventory < 0) fieldErrors.inventory = "Inventory can't be negative.";
-  if (compareAtRaw && (compareAt == null || compareAt <= 0)) fieldErrors.compareAt = "Enter a valid compare-at amount.";
+  const MAX_CENTS = 100_000_000; // $1,000,000 — keeps money inside safe integer range
+  const MAX_INVENTORY = 1_000_000;
+  if (!Number.isSafeInteger(price) || price <= 0 || price > MAX_CENTS) fieldErrors.price = `Price must be between $0.01 and $${(MAX_CENTS / 100).toLocaleString("en-US")}.`;
+  if (!Number.isSafeInteger(cost) || cost < 0 || cost > MAX_CENTS) fieldErrors.cost = "Cost must be a positive amount under $1,000,000.";
+  if (!Number.isSafeInteger(inventory) || inventory < 0 || inventory > MAX_INVENTORY) fieldErrors.inventory = "Inventory must be a whole number of 1,000,000 or less.";
+  if (compareAtRaw && (compareAt == null || !Number.isSafeInteger(compareAt) || compareAt <= 0 || compareAt > MAX_CENTS)) fieldErrors.compareAt = "Enter a valid compare-at amount.";
   else if (compareAt != null && compareAt <= price) fieldErrors.compareAt = "Compare-at price should be above the selling price.";
   if (supplierIdRaw && (supplierId == null || !db().prepare("SELECT 1 FROM suppliers WHERE id = ?").get(supplierId)))
     fieldErrors.supplierId = "Pick a supplier from the list.";

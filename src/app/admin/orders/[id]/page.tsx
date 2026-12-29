@@ -11,20 +11,41 @@ export const metadata = { title: "Order detail" };
 
 const STATUSES = ["pending", "processing", "shipped", "delivered", "cancelled"];
 
-export default async function AdminOrderPage({ params }: { params: Promise<{ id: string }> }) {
+const ORDER_ERRORS: Record<string, string> = {
+  "invalid-transition": "That status change isn't allowed from the order's current state.",
+  "tracking-required": "Enter a tracking number.",
+  "tracking-invalid": "Tracking numbers are 6-40 letters, digits or dashes.",
+};
+
+export default async function AdminOrderPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ error?: string }>;
+}) {
   const { id } = await params;
+  const errorCode = Array.isArray((await searchParams).error) ? undefined : (await searchParams).error;
+  const errorMessage = errorCode ? ORDER_ERRORS[errorCode] : undefined;
   const orderId = Number(id);
   if (!Number.isInteger(orderId)) notFound();
   const order = getOrderById(orderId);
   if (!order) notFound();
 
-  const profit = order.subtotal - order.cost;
+  const netRevenue = order.subtotal - order.discount;
+  const profit = netRevenue - order.cost;
 
   return (
     <div className="px-5 py-7 sm:px-8">
       <Link href="/admin/orders" className="inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink">
         <ArrowLeft className="size-3.5" /> All orders
       </Link>
+
+      {errorMessage ? (
+        <p role="alert" className="mt-4 rounded-xl bg-[#f7e4e1] px-4 py-3 text-[13px] text-[#a33a26]">
+          {errorMessage}
+        </p>
+      ) : null}
 
       <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -115,7 +136,7 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
               </div>
               <div className="flex justify-between text-moss sm:justify-start sm:gap-6">
                 <dt>Profit</dt>
-                <dd className="tabular">{money(profit)} · {marginPercent(order.subtotal, order.cost).toFixed(0)}%</dd>
+                <dd className="tabular">{money(profit)} · {marginPercent(netRevenue, order.cost).toFixed(0)}%</dd>
               </div>
             </dl>
           </div>
