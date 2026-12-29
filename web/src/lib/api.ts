@@ -1,0 +1,237 @@
+import type {
+  AssistantResponse,
+  Cart,
+  CartResponse,
+  CheckoutSuccess,
+  ErrorPayload,
+  OrderResponse,
+  Policy,
+  ProductDetail,
+  ProductListResponse,
+} from "./types";
+
+/** Build-time API host (see vite.config.ts). Falls back to the production backend. */
+const API_BASE = (typeof __API_BASE_URL__ === "string" ? __API_BASE_URL__ : "https://dropship-os.onrender.com").replace(
+  /\/+$/,
+  "",
+);
+
+export const CART_TOKEN_KEY = "dos_cart_token";
+
+const NETWORK_MESSAGE = "We couldn't reach the shop. Check your connection and try again.";
+const SERVER_MESSAGE = "Something went wrong on our side. Please try again in a moment.";
+
+export class ApiError extends Error {
+  status: number;
+  fieldErrors: Record<string, string> | undefined;
+
+  constructor(message: string, status: number, fieldErrors?: Record<string, string>) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+function fallbackMessage(status: number): string {
+  if (status === 404) return "We couldn't find that page.";
+  if (status === 409) return "Something changed while you were checking out. Please review your cart and try again.";
+  if (status >= 500) return SERVER_MESSAGE;
+  return "That didn't work. Please try again.";
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+/** A message that is always safe to show to a customer. */
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  return SERVER_MESSAGE;
+}
+
+type RequestOptions = {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  cartToken?: string;
+  signal?: AbortSignal;
+};
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, cartToken, signal } = options;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (cartToken) headers["X-Cart-Token"] = cartToken;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw new ApiError(NETWORK_MESSAGE, 0);
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    const payload = (data ?? {}) as ErrorPayload;
+    const message = typeof payload.error === "string" && payload.error.trim() ? payload.error : fallbackMessage(response.status);
+    const fieldErrors =
+      payload.fieldErrors && typeof payload.fieldErrors === "object" ? payload.fieldErrors : undefined;
+    throw new ApiError(message, response.status, fieldErrors);
+  }
+
+  return data as T;
+}
+
+/* ------------------------------------------------------------------ cart token */
+
+let memoryToken: string | null = null;
+
+function randomToken(): string {
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj && typeof cryptoObj.randomUUID === "function") return cryptoObj.randomUUID();
+  // Fallback for browsers without crypto.randomUUID (older Safari, insecure contexts).
+  const bytes = new Uint8Array(16);
+  if (cryptoObj && typeof cryptoObj.getRandomValues === "function") cryptoObj.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Stable per-visitor cart identity, kept in localStorage under `dos_cart_token`. */
+export function getCartToken(): string {
+  if (memoryToken) return memoryToken;
+  try {
+    const stored = window.localStorage.getItem(CART_TOKEN_KEY);
+    if (stored) {
+      memoryToken = stored;
+      return stored;
+    }
+  } catch {
+    // localStorage can be blocked (private mode, disabled storage) — fall through.
+  }
+  const token = randomToken();
+  memoryToken = token;
+  try {
+    window.localStorage.setItem(CART_TOKEN_KEY, token);
+  } catch {
+    // Keep the in-memory token for this session.
+  }
+  return token;
+}
+
+/* -------------------------------------------------------------------- endpoints */
+
+export type ProductQuery = {
+  category?: string;
+  sort?: string;
+  q?: string;
+  signal?: AbortSignal;
+};
+
+export function listProducts(query: ProductQuery = {}): Promise<ProductListResponse> {
+  const params = new URLSearchParams();
+  if (query.category) params.set("category", query.category);
+  if (query.sort) params.set("sort", query.sort);
+  if (query.q) params.set("q", query.q);
+  const suffix = params.toString();
+  return request<ProductListResponse>(`/api/products${suffix ? `?${suffix}` : ""}`, { signal: query.signal });
+}
+
+export async function getProduct(slug: string, signal?: AbortSignal): Promise<ProductDetail> {
+  const data = await request<{ product: ProductDetail }>(`/api/products/${encodeURIComponent(slug)}`, { signal });
+  return data.product;
+}
+
+export async function getPolicy(slug: string, signal?: AbortSignal): Promise<Policy> {
+  return request<Policy>(`/api/policies/${encodeURIComponent(slug)}`, { signal });
+}
+
+export async function getCart(signal?: AbortSignal): Promise<Cart> {
+  const data = await request<CartResponse>("/api/cart", { cartToken: getCartToken(), signal });
+  return data.cart;
+}
+
+export async function addToCart(input: { productId: number; variantId?: number; qty: number }): Promise<Cart> {
+  const data = await request<CartResponse>("/api/cart/items", {
+    method: "POST",
+    body: input,
+    cartToken: getCartToken(),
+  });
+  return data.cart;
+}
+
+export async function updateCartLine(id: string | number, qty: number): Promise<Cart> {
+  const data = await request<CartResponse>(`/api/cart/items/${encodeURIComponent(String(id))}`, {
+    method: "PATCH",
+    body: { qty },
+    cartToken: getCartToken(),
+  });
+  return data.cart;
+}
+
+export async function removeCartLine(id: string | number): Promise<Cart> {
+  const data = await request<CartResponse>(`/api/cart/items/${encodeURIComponent(String(id))}`, {
+    method: "DELETE",
+    cartToken: getCartToken(),
+  });
+  return data.cart;
+}
+
+export async function applyDiscountCode(code: string): Promise<Cart> {
+  const data = await request<CartResponse>("/api/cart/discount", {
+    method: "POST",
+    body: { code },
+    cartToken: getCartToken(),
+  });
+  return data.cart;
+}
+
+export async function submitCheckout(customer: CheckoutCustomer): Promise<CheckoutSuccess> {
+  return request<CheckoutSuccess>("/api/checkout", {
+    method: "POST",
+    body: { customer },
+    cartToken: getCartToken(),
+  });
+}
+
+export type CheckoutCustomer = {
+  name: string;
+  email: string;
+  line1: string;
+  city: string;
+  region: string;
+  postal: string;
+  country: string;
+  notes?: string;
+};
+
+export async function getOrder(number: string, email: string): Promise<OrderResponse> {
+  const params = new URLSearchParams({ email });
+  return request<OrderResponse>(`/api/orders/${encodeURIComponent(number)}?${params.toString()}`);
+}
+
+export async function askAssistant(message: string): Promise<AssistantResponse> {
+  return request<AssistantResponse>("/api/assistant", {
+    method: "POST",
+    body: { message, cartToken: getCartToken() },
+  });
+}
