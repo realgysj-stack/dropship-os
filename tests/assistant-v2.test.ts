@@ -68,6 +68,18 @@ describe("conversation context", () => {
     }
   });
 
+  it("compares the two products just shown when asked which is cheaper", () => {
+    const first = productBySlug("aurora-anc-headphones");
+    const second = productBySlug("meridian-smartwatch");
+    const history = [
+      { role: "user" as const, text: "tell me about the aurora headphones and the meridian watch" },
+      { role: "assistant" as const, text: `${first.title} is $129.00 and ${second.title} is $189.00.` },
+    ];
+    const result = answerAssistant({ message: "which is cheaper?", history });
+    expect(result.products.map((product) => product.slug).sort()).toEqual([first.slug, second.slug].sort());
+    expect(result.reply).toContain("cheaper option");
+  });
+
   it("resolves an ordinal follow-up to a specific product", () => {
     const history = [{ role: "user" as const, text: "headphones under $500" }];
     const result = answerAssistant({ message: "the second one", history });

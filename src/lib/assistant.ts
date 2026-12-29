@@ -434,6 +434,27 @@ export type ConversationContext = {
 };
 
 const CHEAPER = /^(?:anything )?(?:cheaper|more affordable|less expensive|lower budget)|something cheaper|cheaper option/;
+
+const CHEAPER_COMPARE = /\b(?:which|what)(?: one)?(?:'s| is)? (?:the )?cheaper\b|\bcheaper one\b|\bwhich (?:one )?costs? less\b/;
+
+/** Side-by-side reply used by "compare X and Y" and by "which is cheaper?" follow-ups. */
+function compareAnswer(first: Product, second: Product, intent: Intent): AssistantReply {
+  const cheaper = first.price <= second.price ? first : second;
+  const pricier = cheaper === first ? second : first;
+  const difference = pricier.price - cheaper.price;
+  const betterRated = first.rating >= second.rating ? first : second;
+  const stockLine = (product: Product) =>
+    product.inventory <= 0 ? "out of stock" : product.inventory < 10 ? `${product.inventory} left` : "in stock";
+  return {
+    reply: `${first.title} is ${dollars(first.price)} and ${second.title} is ${dollars(second.price)} — a ${dollars(difference)} difference. ${cheaper.title} is the cheaper option. On ratings, ${betterRated.title} leads with ${betterRated.rating.toFixed(1)} from ${betterRated.reviews.toLocaleString("en-US")} reviews. Stock today: ${first.title} is ${stockLine(first)}, ${second.title} is ${stockLine(second)}.`,
+    products: [toAssistantProduct(first), toAssistantProduct(second)],
+    suggestions: suggestionsFor("Anything cheaper?", "Shipping details", "Returns policy"),
+    actions: [actionsLink(`View ${first.title}`, `/products/${first.slug}`), actionsLink(`View ${second.title}`, `/products/${second.slug}`)],
+    handoff: null,
+    intent,
+    source: "rules",
+  };
+}
 const MORE_LIKE = /\b(more like (?:that|this|it)|similar|others like|anything else|show me more|more options|keep looking)\b/;
 const ORDINAL = /\b(first|second|third|1st|2nd|3rd)\b/;
 
@@ -730,22 +751,13 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
         { actions: [actionsLink("Browse products", "/products")] },
       );
     }
-    const [first, second] = candidates;
-    const cheaper = first.price <= second.price ? first : second;
-    const pricier = cheaper === first ? second : first;
-    const difference = pricier.price - cheaper.price;
-    const betterRated = first.rating >= second.rating ? first : second;
-    const stockLine = (product: Product) =>
-      product.inventory <= 0 ? "out of stock" : product.inventory < 10 ? `${product.inventory} left` : "in stock";
-    return {
-      reply: `${first.title} is ${dollars(first.price)} and ${second.title} is ${dollars(second.price)} — a ${dollars(difference)} difference. ${cheaper.title} is the cheaper option. On ratings, ${betterRated.title} leads with ${betterRated.rating.toFixed(1)} from ${betterRated.reviews.toLocaleString("en-US")} reviews. Stock today: ${first.title} is ${stockLine(first)}, ${second.title} is ${stockLine(second)}.`,
-      products: [toAssistantProduct(first), toAssistantProduct(second)],
-      suggestions: suggestionsFor("Anything cheaper?", "Shipping details", "Returns policy"),
-      actions: [actionsLink(`View ${first.title}`, `/products/${first.slug}`), actionsLink(`View ${second.title}`, `/products/${second.slug}`)],
-      handoff: null,
-      intent,
-      source: "rules",
-    };
+    return compareAnswer(candidates[0], candidates[1], intent);
+  }
+
+  // "Which is cheaper?" right after two products were shown compares those two,
+  // rather than falling back to a fresh catalogue search.
+  if (CHEAPER_COMPARE.test(message.toLowerCase()) && context && context.shown.length >= 2) {
+    return compareAnswer(context.shown[0], context.shown[1], intent);
   }
 
   /* ------------------------- conversational follow-ups ------------------------ */
