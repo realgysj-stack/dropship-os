@@ -583,6 +583,20 @@ export function setSettings(patch: Partial<StoreSettings>) {
   return next;
 }
 
+/** Revenue, cost, profit and margin for the last N days — cheap enough for dashboards. */
+export function getWindowSummary(days = 30) {
+  const row = db()
+    .prepare(
+      `SELECT COALESCE(SUM(subtotal_cents - discount_cents),0) AS revenue, COALESCE(SUM(cost_cents),0) AS cost
+       FROM orders WHERE status != 'cancelled' AND created_at >= datetime('now', ?) AND created_at < datetime('now')`,
+    )
+    .get(`-${days} days`) as Row;
+  const revenue = n(row.revenue);
+  const cost = n(row.cost);
+  const profit = revenue - cost;
+  return { revenue, cost, profit, margin: revenue ? (profit / revenue) * 100 : 0 };
+}
+
 export function getAnalytics() {
   const database = db();
   const months = database

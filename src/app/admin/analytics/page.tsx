@@ -1,4 +1,4 @@
-import { getAnalytics, getDashboard } from "@/lib/queries";
+import { getAnalytics, getWindowSummary } from "@/lib/queries";
 import { money, compact } from "@/lib/format";
 import { CategoryBars } from "@/components/charts";
 
@@ -7,7 +7,7 @@ export const metadata = { title: "Analytics" };
 
 export default async function AnalyticsPage() {
   const analytics = getAnalytics();
-  const dashboard = getDashboard();
+  const recent = getWindowSummary(30);
 
   const totalRevenue = analytics.months.reduce((sum, m) => sum + m.revenue, 0);
   const totalProfit = analytics.months.reduce((sum, m) => sum + m.profit, 0);
@@ -28,7 +28,7 @@ export default async function AnalyticsPage() {
           { label: "Lifetime revenue", value: money(totalRevenue), hint: `${compact(totalOrders)} orders` },
           { label: "Gross profit", value: money(totalProfit), hint: `${totalRevenue ? ((totalProfit / totalRevenue) * 100).toFixed(1) : "0"}% margin` },
           { label: "Best month", value: bestMonth ? bestMonth.month : "—", hint: bestMonth ? money(bestMonth.revenue) : "" },
-          { label: "30-day margin", value: `${dashboard.margin.toFixed(1)}%`, hint: money(dashboard.profit) },
+          { label: "30-day margin", value: `${recent.margin.toFixed(1)}%`, hint: money(recent.profit) },
         ].map((m) => (
           <div key={m.label} className="admin-card p-5">
             <p className="text-[12px] font-medium uppercase tracking-[0.1em] text-muted">{m.label}</p>
