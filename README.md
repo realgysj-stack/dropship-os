@@ -33,8 +33,8 @@ accounts (payments, supplier APIs, email, storage) are stubbed behind clear seam
 - SQLite via `better-sqlite3`, WAL mode, foreign keys on, single shared connection
 - Schema + realistic seed data (14 products, 4 suppliers, 78 orders over 90 days) created automatically on first run
 - Session auth: scrypt password hashing, HTTP-only cookies, DB-backed sessions, login rate limiting
-- All mutations are server actions with server-side validation — no client trust
-- 23 unit tests covering pricing, discounts, formatting and margins
+- All mutations are server actions that re-check the staff session and validate input — no client trust
+- 25 unit tests covering pricing, discounts, formatting, margins and order invariants
 
 ---
 
@@ -55,8 +55,9 @@ admin@northwindsupply.com
 ChangeMe123!
 ```
 
-Change these in `.env.local` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) before first run, or delete `data/dropship.db`
-and restart to reseed with your own credentials. `npm run db:reset` does the deletion for you.
+These defaults are for local development only. In production the seed refuses to fall back to them: set
+`ADMIN_EMAIL` and `ADMIN_PASSWORD` (a random password is generated and logged if you don't), and the login page
+stops advertising demo credentials. `npm run db:reset` deletes the local database so it reseeds.
 
 ### Scripts
 
@@ -79,14 +80,18 @@ These are the only things left — each is a copy-paste of keys, no code require
 2. **Payments** — add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. Checkout currently runs in clearly-labelled
    demo mode; wire the payment intent inside `placeOrderAction` in `src/app/actions/shop.ts` (one function, marked
    with a comment).
-3. **Supplier APIs** — add any of `CJ_DROPSHIPPING_API_KEY`, `ZENDROP_API_KEY`, `SPOCKET_API_KEY`,
-   `ALIEXPRESS_API_KEY`. The connectors run in simulation until a key exists; the routing logic in
-   `src/app/actions/shop.ts` is where a live purchase-order call belongs.
-4. **Transactional email** — add `RESEND_API_KEY` and `EMAIL_FROM` for order confirmations and tracking updates.
-   No email is sent in demo mode.
+3. **Supplier APIs** — no supplier connector is implemented yet. The catalogue import, inventory sync and
+   supplier records in the console all read the local database. To go live, add a connector that calls your
+   supplier's API and write to `supplier_products`; the seam is `syncInventoryAction` / `importSupplierProductAction`
+   in `src/app/actions/admin.ts`. Keys are reserved as `CJ_DROPSHIPPING_API_KEY`, `ZENDROP_API_KEY`,
+   `SPOCKET_API_KEY`, `ALIEXPRESS_API_KEY`.
+4. **Transactional email** — no email is sent today. Order confirmations and tracking updates need an email
+   provider wired into `placeOrderAction` and `addTrackingAction`; `.env.example` reserves `RESEND_API_KEY` and
+   `EMAIL_FROM` for that work.
 5. **Product image uploads** — paste image URLs today; point `hero_image` writes at S3/Cloudinary in
    `saveProductAction` when you want uploads.
-6. **AI copy** — optional `OPENAI_API_KEY` for generating product descriptions.
+6. **AI copy** — optional and not implemented. `OPENAI_API_KEY` is reserved if you add description generation to
+   the product editor.
 7. **Deployment** — the app is a standard Next.js server. `npm run build && npm run start` behind any Node host.
    SQLite needs a persistent volume; switch `DATABASE_PATH` to a mounted disk, or port `src/lib/db.ts` to Postgres if
    you expect multiple instances. Set `NEXT_PUBLIC_APP_URL` to your real domain.

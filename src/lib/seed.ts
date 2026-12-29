@@ -546,7 +546,8 @@ function seedInner(db: Database) {
         code = "FREESHIP";
       }
     }
-    const shipping = subtotal - discount >= 7500 ? 0 : 695;
+    // A free-shipping code waives shipping, exactly like the pricing engine does.
+    const shipping = code === "FREESHIP" || subtotal - discount >= 7500 ? 0 : 695;
     const tax = Math.round((subtotal - discount) * 0.08);
     const total = subtotal - discount + shipping + tax;
     const cost = items.reduce((sum, it) => sum + it.row.cost * it.qty, 0);
@@ -599,7 +600,13 @@ function seedInner(db: Database) {
   const insertEvent = db.prepare("INSERT INTO events (type, message, meta, created_at) VALUES (?, ?, ?, ?)");
   insertEvent.run("supplier", "Zendrop US Fulfilment synced 412 inventory levels", "{}", minutesAgo(48));
   insertEvent.run("order", "3 orders auto-routed to Aurora Electronics", "{}", minutesAgo(25));
-  insertEvent.run("alert", "Pulse Mini Earbuds below reorder point", JSON.stringify({ severity: "warning" }), ts(1, 17, 5));
+  // Only claim a reorder alert when a product is genuinely under the threshold.
+  const reorder = db
+    .prepare("SELECT title FROM products WHERE status = 'active' AND inventory < 25 ORDER BY inventory ASC LIMIT 1")
+    .get() as { title: string } | undefined;
+  if (reorder) {
+    insertEvent.run("alert", `${reorder.title} below reorder point`, JSON.stringify({ severity: "warning" }), ts(1, 17, 5));
+  }
   insertEvent.run("pricing", "Markup rule applied to 8 imported products", "{}", ts(2, 11, 30));
   insertEvent.run("supplier", "EU Wellness Collective API key verified", "{}", ts(3, 14, 2));
 
@@ -621,5 +628,7 @@ function seedInner(db: Database) {
 
 /** Seed runs as one transaction so a failure can never leave a half-built store behind. */
 export function seed(db: Database) {
-  db.transaction(() => seedInner(db))();
+  // IMMEDIATE takes the write lock up front: two instances booting a fresh file
+  // would otherwise both read, then deadlock on the lock upgrade.
+  db.transaction(() => seedInner(db)).immediate();
 }
