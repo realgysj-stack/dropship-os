@@ -99,10 +99,10 @@ export function ProductsPage() {
       <div className="shell">
         <header className="page-head">
           <p className="eyebrow">The catalogue</p>
-          <h1 className="page-title">Everything we make room for</h1>
+          <h1 className="page-title">Everything we stand behind</h1>
           <p className="page-lede">
-            A deliberately short list. Filter by room, sort by what matters, and every price already includes our
-            margin — no invented discounts.
+            A deliberately short list. Filter by room, sort by what matters, and every product here is one we
+            would buy ourselves.
           </p>
         </header>
 
