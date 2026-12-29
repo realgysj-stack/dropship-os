@@ -58,6 +58,15 @@ export async function updateOrderStatusAction(formData: FormData) {
     database.prepare("UPDATE order_items SET fulfillment_status = ? WHERE order_id = ?").run(fulfilment, id);
     if (status === "cancelled") {
       database.prepare("UPDATE orders SET payment_status = 'refunded' WHERE id = ?").run(id);
+      // A cancelled sale must not consume a limited-use discount code.
+      const used = database.prepare("SELECT discount_code FROM orders WHERE id = ?").get(id) as
+        | { discount_code: string | null }
+        | undefined;
+      if (used?.discount_code) {
+        database
+          .prepare("UPDATE discounts SET uses = MAX(0, uses - 1) WHERE UPPER(code) = UPPER(?)")
+          .run(used.discount_code);
+      }
       // Restore exactly what checkout decremented: the product row and, when named, the variant row.
       const items = database.prepare("SELECT product_id, variant, qty FROM order_items WHERE order_id = ?").all(id) as {
         product_id: number | null;

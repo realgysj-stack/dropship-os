@@ -39,7 +39,7 @@ export async function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-1">
-          <Link href="/products" aria-label="Search products" className="btn btn-ghost rounded-full p-2.5">
+          <Link href="/products" aria-label="Search products" className="btn btn-ghost rounded-full p-3">
             <Search className="size-[18px]" />
           </Link>
           <Link href="/cart" className="btn btn-ghost rounded-full px-3 py-2.5" aria-label={`Cart, ${cart.itemCount} items`}>

@@ -44,6 +44,8 @@ h1, h2, h3, .display {
   font-weight: 500;
 }
 
+@layer components {
+
 /* ---------------- shared components ---------------- */
 
 .shell {
@@ -96,7 +98,7 @@ h1, h2, h3, .display {
   border: 1px solid var(--color-line-strong);
   background: #fff;
   padding: 0.7rem 0.9rem;
-  font-size: 0.9375rem;
+  font-size: 1rem;
   color: var(--color-ink);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -240,3 +242,5 @@ table.data th {
 table.data td { padding: 0.85rem 1rem; border-bottom: 1px solid #efede7; vertical-align: middle; }
 table.data tr:last-child td { border-bottom: none; }
 table.data tbody tr:hover { background: #fbfaf7; }
+
+} /* end @layer components */

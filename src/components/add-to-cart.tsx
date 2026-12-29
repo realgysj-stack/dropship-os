@@ -37,7 +37,7 @@ export function AddToCart({ product }: { product: Product }) {
                   setQty(1);
                 }}
                 aria-pressed={variantId === v.id}
-                className={`flex items-center gap-2 rounded-full border px-3 py-2 text-xs transition ${
+                className={`flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-2.5 text-xs transition ${
                   variantId === v.id ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink"
                 }`}
               >
@@ -53,7 +53,7 @@ export function AddToCart({ product }: { product: Product }) {
         <div className="flex items-center rounded-full border border-line-strong bg-white">
           <button
             type="button"
-            className="grid size-10 place-items-center rounded-l-full text-muted transition hover:text-ink disabled:opacity-40"
+            className="grid size-11 place-items-center rounded-l-full text-muted transition hover:text-ink disabled:opacity-40"
             onClick={() => setQty((q) => Math.max(1, q - 1))}
             disabled={qty <= 1 || soldOut}
             aria-label="Decrease quantity"
@@ -63,7 +63,7 @@ export function AddToCart({ product }: { product: Product }) {
           <span className="w-8 text-center text-sm tabular">{qty}</span>
           <button
             type="button"
-            className="grid size-10 place-items-center rounded-r-full text-muted transition hover:text-ink disabled:opacity-40"
+            className="grid size-11 place-items-center rounded-r-full text-muted transition hover:text-ink disabled:opacity-40"
             onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
             disabled={qty >= maxQty || soldOut}
             aria-label="Increase quantity"

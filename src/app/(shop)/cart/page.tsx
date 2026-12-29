@@ -13,7 +13,7 @@ export default async function CartPage({
 }) {
   const params = await searchParams;
   const cart = await cartTotals();
-  const freeShippingGap = Math.max(0, cart.freeShippingThreshold - (cart.subtotal - cart.discount));
+  const freeShippingGap = Math.max(0, cart.freeShippingThreshold - cart.subtotal);
 
   if (cart.lines.length === 0) {
     return (
@@ -53,7 +53,7 @@ export default async function CartPage({
                 key={line.id}
                 className={`flex gap-4 p-4 sm:p-5 ${i > 0 ? "border-t border-line" : ""}`}
               >
-                <Link href={`/products/${line.slug}`} className="shrink-0 overflow-hidden rounded-xl border border-line">
+                <Link href={`/products/${line.slug}`} className="shrink-0 self-start overflow-hidden rounded-xl border border-line">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={line.image} alt={line.title} className="size-24 object-cover sm:size-28" />
                 </Link>
@@ -78,7 +78,7 @@ export default async function CartPage({
                         <input type="hidden" name="qty" value={line.qty - 1} />
                         <button
                           type="submit"
-                          className="grid size-9 place-items-center rounded-l-full text-muted hover:text-ink"
+                          className="grid size-11 place-items-center rounded-l-full text-muted hover:text-ink"
                           aria-label={`Decrease quantity of ${line.title}`}
                         >
                           <Minus className="size-3.5" />
@@ -90,7 +90,7 @@ export default async function CartPage({
                         <input type="hidden" name="qty" value={line.qty + 1} />
                         <button
                           type="submit"
-                          className="grid size-9 place-items-center rounded-r-full text-muted hover:text-ink disabled:opacity-40"
+                          className="grid size-11 place-items-center rounded-r-full text-muted hover:text-ink disabled:opacity-40"
                           aria-label={`Increase quantity of ${line.title}`}
                           disabled={line.qty >= line.inventory}
                         >
@@ -100,7 +100,7 @@ export default async function CartPage({
                     </div>
                     <form action={removeCartItemAction}>
                       <input type="hidden" name="itemId" value={line.id} />
-                      <button type="submit" className="flex items-center gap-1.5 text-[12px] text-muted transition hover:text-ember">
+                      <button type="submit" className="flex min-h-11 items-center gap-1.5 px-1 text-[12px] text-muted transition hover:text-ember">
                         <Trash2 className="size-3.5" /> Remove
                       </button>
                     </form>

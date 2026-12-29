@@ -184,7 +184,7 @@ export async function placeOrderAction(_prev: CheckoutState, formData: FormData)
       // double-order the same cart, and prices are always the current catalogue prices.
       const rows = database
         .prepare(
-          `SELECT ci.id, ci.product_id, ci.variant_id, ci.qty,
+          `SELECT ci.id, ci.product_id, ci.variant_id, ci.qty, ci.unit_price_cents,
                   p.price_cents, p.cost_cents, p.supplier_id, p.title AS product_title,
                   p.hero_image, p.status, p.inventory AS product_inventory,
                   v.name AS variant_name, v.inventory AS variant_inventory, v.price_delta_cents
@@ -198,6 +198,7 @@ export async function placeOrderAction(_prev: CheckoutState, formData: FormData)
         product_id: number;
         variant_id: number | null;
         qty: number;
+        unit_price_cents: number;
         price_cents: number;
         cost_cents: number;
         supplier_id: number | null;
@@ -219,7 +220,11 @@ export async function placeOrderAction(_prev: CheckoutState, formData: FormData)
         title: row.product_title,
         image: row.hero_image,
         qty: row.qty,
-        unitPrice: row.price_cents + (row.price_delta_cents ?? 0),
+        // Charge the price the shopper approved on the cart page, not a newer catalogue price.
+        unitPrice:
+          Number.isInteger(row.unit_price_cents) && row.unit_price_cents > 0
+            ? row.unit_price_cents
+            : row.price_cents + (row.price_delta_cents ?? 0),
         cost: row.cost_cents,
         supplierId: row.supplier_id,
         inventory: row.variant_inventory == null ? row.product_inventory : Math.min(row.product_inventory, row.variant_inventory),
