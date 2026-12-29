@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Northwind Supply">
-  <rect width="64" height="64" rx="14" fill="#16150f"/>
-  <path d="M16 45V20h5l21 17V20h6v25h-5L22 28v17z" fill="#f8f6f2"/>
-  <circle cx="48" cy="45" r="4" fill="#c9482b"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Elberto Store">
+  <rect width="64" height="64" rx="14" fill="#0b0b0c"/>
+  <path d="M10 54 L54 10" stroke="#c8102e" stroke-width="6" stroke-linecap="round" opacity="0.85"/>
+  <path d="M20 18 h26 v8 h-17 v6 h14 v8 h-14 v6 h17 v8 h-26 z" fill="#f4f1e9"/>
+  <circle cx="49" cy="47" r="5" fill="#c8102e"/>
 </svg>

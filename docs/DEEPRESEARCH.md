@@ -1,6 +1,6 @@
-# Dropship OS: Evidence Base for the 2026 Improvement Plan
+# Elberto Shops: Evidence Base for the 2026 Improvement Plan
 
-External evidence for improving Dropship OS, a self-hosted dropshipping storefront and operations console whose payment, supplier, email and image-upload integrations are still stubs. Sources were fetched in December 2026. Vendor documentation is treated as evidence of how a product works, not proof that a feature improves outcomes, and that distinction is marked where it matters.
+External evidence for improving Elberto Shops, a self-hosted dropshipping storefront and operations console whose payment, supplier, email and image-upload integrations are still stubs. Sources were fetched in December 2026. Vendor documentation is treated as evidence of how a product works, not proof that a feature improves outcomes, and that distinction is marked where it matters.
 
 ## 1. How the leading dropshipping stack actually works
 
@@ -14,7 +14,7 @@ Spocket's documented import flow is one product at a time, with no bulk import i
 
 Shopify is most honest about data quality. Inventory can sync where suppliers provide real-time feeds, but not all do, and merchants should check how consistently products stay in stock ([Shopify](https://www.shopify.com/blog/dropshipping)). Orders can be routed to a preferred supplier, the closest one, one with stock, or by price, and the merchant remains responsible when a supplier makes a fulfilment error ([Shopify](https://www.shopify.com/blog/dropshipping)). Merchants can set fulfilment times so checkout shows estimated arrival dates ([Shopify Help](https://help.shopify.com/en/manual/fulfillment/setup/dropshipping)).
 
-Read together, the table stakes are product import, variant-to-SKU mapping, inventory sync, order routing, tracking sync and pricing rules, with supplier performance as the emerging sixth ([DSers](https://www.dsers.com/help/how-variant-mapping-works/), [Zendrop](https://support.zendrop.com/en/articles/16631432-how-zendrop-works), [AutoDS](https://help.autods.com/en/articles/12699821-pricing-settings-and-fee-management-in-autods), [Shopify](https://www.shopify.com/blog/dropshipping)). Dropship OS has the storefront and operations layer these apps assume Shopify provides, but none of the supplier bridge that is their entire product.
+Read together, the table stakes are product import, variant-to-SKU mapping, inventory sync, order routing, tracking sync and pricing rules, with supplier performance as the emerging sixth ([DSers](https://www.dsers.com/help/how-variant-mapping-works/), [Zendrop](https://support.zendrop.com/en/articles/16631432-how-zendrop-works), [AutoDS](https://help.autods.com/en/articles/12699821-pricing-settings-and-fee-management-in-autods), [Shopify](https://www.shopify.com/blog/dropshipping)). Elberto Shops has the storefront and operations layer these apps assume Shopify provides, but none of the supplier bridge that is their entire product.
 
 ## 2. Supplier and API realities
 
@@ -56,7 +56,7 @@ Advertising is regulated on the same basis in the US. Ads must be truthful and n
 
 The strongest data is on why people abandon. In Baymard's survey of US shoppers, 42% abandoned because they were just browsing; among the remaining reasons, 40% cited extra costs such as shipping, tax or fees, 20% slow delivery, 19% not trusting the site with card details, 18% forced account creation, 17% a checkout that was too long, 13% the returns policy, and 12% an inability to see the total cost up front ([Baymard](https://baymard.com/blog/cart-abandonment-rate)). Baymard does not publish sample sizes or field dates for these percentages on that page, so treat them as directional.
 
-Checkout length is where Dropship OS is already competitive. Baymard puts the ideal at 12–14 form elements, or 7–8 counting only form fields, against a US benchmark average of 23.48 elements, and estimates a 35.26% conversion increase from resolving checkout usability issues ([Baymard](https://baymard.com/blog/cart-abandonment-rate)). That figure is a modelled estimate, not a guarantee. Our checkout collects eight fields in `src/components/checkout-form.tsx`, so adding fields would move us away from best practice.
+Checkout length is where Elberto Shops is already competitive. Baymard puts the ideal at 12–14 form elements, or 7–8 counting only form fields, against a US benchmark average of 23.48 elements, and estimates a 35.26% conversion increase from resolving checkout usability issues ([Baymard](https://baymard.com/blog/cart-abandonment-rate)). That figure is a modelled estimate, not a guarantee. Our checkout collects eight fields in `src/components/checkout-form.tsx`, so adding fields would move us away from best practice.
 
 Product imagery has the clearest behavioural evidence. In Baymard's usability testing, 56% of users' first action on a product page was to explore images; 25% of benchmarked sites had images with insufficient resolution or zoom, 14% had low-resolution images, and 93% of desktop sites allowed some zoom ([Baymard](https://baymard.com/research-articles/ensure-sufficient-image-resolution-and-zoom)). Delivery clarity is weaker evidence: 41% of benchmarked sites did not show an estimated delivery date in shipping selection, and participants hesitated when windows exceeded 5–7 days, but no measured conversion effect is reported ([Baymard](https://baymard.com/research-articles/shipping-speed-vs-delivery-date)). The 20% "delivery too slow" figure does not prove that showing a date recovers those orders.
 
@@ -64,7 +64,7 @@ Trust is real but easy to overclaim. Baymard found 19% of respondents had abando
 
 Vendor claims that a specific badge or widget lifts conversion by a specific percentage belong in a hypothesis list, not a roadmap justification.
 
-## 6. Prioritised roadmap for Dropship OS
+## 6. Prioritised roadmap for Elberto Shops
 
 Ranked by impact relative to effort, with compliance and revenue-blocking work first.
 

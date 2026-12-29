@@ -9,7 +9,7 @@ import { getCartLines, getSettings } from "./queries";
 import { evaluateDiscount, totalsFor } from "./pricing";
 
 /** The one origin allowed to call this API from a browser. */
-export const CORS_ORIGIN = "https://realgysj-stack.github.io";
+export const CORS_ORIGIN = process.env.STOREFRONT_ORIGIN ?? "https://realgysj-stack.github.io";
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": CORS_ORIGIN,

@@ -1,9 +1,9 @@
 {
-  "name": "dropship-os-web",
+  "name": "elberto-shops-web",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Static storefront for Dropship OS, built with Vite + React + TypeScript.",
+  "description": "Static storefront for Elberto Store, built with Vite + React + TypeScript.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/postbuild.mjs",

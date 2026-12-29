@@ -221,13 +221,13 @@ export async function POST(request: Request) {
         database
           .prepare("INSERT INTO events (type, message, meta) VALUES ('order', ?, ?)")
           .run(
-            `${orderNumber} placed by ${fullName} · ${(money.total / 100).toFixed(2)} ${settings.currency}`,
+            `${orderNumber} · ${(money.total / 100).toFixed(2)} ${settings.currency}`,
             JSON.stringify({ orderId }),
           );
       });
     } catch (error) {
       if (error instanceof OrderError) return apiError(error.message, 409);
-      console.error("POST /api/checkout failed", { cartId, email, error });
+      console.error("POST /api/checkout failed", { cartId, error });
       return apiError("We couldn't place that order. Please try again.", 500);
     }
 
@@ -238,7 +238,7 @@ export async function POST(request: Request) {
       cart: buildCart(cartId),
     });
   } catch (error) {
-    console.error("POST /api/checkout failed", { email, error });
+    console.error("POST /api/checkout failed", error);
     return apiError("We couldn't place that order. Please try again.", 500);
   }
 }

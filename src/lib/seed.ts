@@ -381,7 +381,7 @@ function seedInner(db: Database) {
     return;
   }
 
-  const adminEmail = process.env.ADMIN_EMAIL?.trim() || "admin@northwindsupply.com";
+  const adminEmail = process.env.ADMIN_EMAIL?.trim() || "admin@elbertostore.com";
   const envPassword = process.env.ADMIN_PASSWORD?.trim();
   const isProduction = process.env.NODE_ENV === "production";
   const adminPassword = envPassword || (isProduction ? randomToken(18) : "ChangeMe123!");
@@ -613,8 +613,8 @@ function seedInner(db: Database) {
   db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(
     "store",
     JSON.stringify({
-      storeName: process.env.NEXT_PUBLIC_STORE_NAME || "Northwind Supply",
-      supportEmail: process.env.NEXT_PUBLIC_STORE_SUPPORT_EMAIL?.trim() || "support@northwindsupply.com",
+      storeName: process.env.NEXT_PUBLIC_STORE_NAME || "Elberto Store",
+      supportEmail: process.env.NEXT_PUBLIC_STORE_SUPPORT_EMAIL?.trim() || "support@elbertostore.com",
       currency: process.env.NEXT_PUBLIC_STORE_CURRENCY?.trim() || "USD",
       defaultMarkup: 2.6,
       freeShippingThreshold: 7500,

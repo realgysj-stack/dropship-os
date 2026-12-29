@@ -21,9 +21,9 @@ export default async function LoginPage() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/10" />
         <div className="relative flex h-full flex-col justify-between p-12 text-white">
-          <Link href="/" className="display text-2xl">Northwind<span className="text-ember">.</span></Link>
+          <Link href="/" className="display text-2xl">Elberto<span className="text-ember">.</span></Link>
           <div>
-            <p className="eyebrow text-white/60">Operations console</p>
+            <p className="eyebrow text-white/60">Elberto Shops</p>
             <p className="mt-4 max-w-sm text-[26px] leading-tight">
               Every order, supplier and margin — in one calm interface.
             </p>
@@ -37,7 +37,7 @@ export default async function LoginPage() {
       <div className="flex items-center justify-center px-6 py-16">
         <div className="w-full max-w-sm">
           <div className="lg:hidden">
-            <Link href="/" className="display text-2xl">Northwind<span className="text-ember">.</span></Link>
+            <Link href="/" className="display text-2xl">Elberto<span className="text-ember">.</span></Link>
           </div>
           <h1 className="mt-8 text-3xl lg:mt-0">Sign in</h1>
           <p className="mt-2 text-sm text-muted">Sign in to manage the store.</p>

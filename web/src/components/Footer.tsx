@@ -36,7 +36,7 @@ export function Footer() {
       <div className="shell footer-grid">
         <div className="footer-brand">
           <p className="footer-wordmark">
-            Northwind<span className="wordmark-dot">.</span>
+            Elberto<span className="wordmark-dot">.</span>
           </p>
           <p className="footer-copy">
             A small catalogue of considered goods from vetted makers. Every order routes to the warehouse that can
@@ -60,7 +60,7 @@ export function Footer() {
       </div>
 
       <div className="shell footer-base">
-        <p>© {new Date().getFullYear()} Northwind Supply. All prices in USD.</p>
+        <p>© {new Date().getFullYear()} Elberto Store. All prices in USD.</p>
         <p>
           <Link to="/policies/terms">Terms</Link>
           <span aria-hidden="true"> · </span>

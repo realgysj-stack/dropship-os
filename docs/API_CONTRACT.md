@@ -1,13 +1,13 @@
-# Dropship OS — split deployment contract
+# Elberto Shops — split deployment contract
 
-Backend: Render web service (`https://dropship-os.onrender.com`) runs the existing Next.js app,
+Backend: Render web service (`https://elberto-shops.onrender.com`) runs the existing Next.js app,
 including its admin console, and now also exposes a JSON API under `/api/*`.
 
 Frontend: a static single-page app in `web/` built with Vite + React + TypeScript, published to
-GitHub Pages at `https://realgysj-stack.github.io/dropship-os/`. It talks only to the JSON API.
+GitHub Pages at `https://realgysj-stack.github.io/elberto-shops/`. It talks only to the JSON API.
 
 Base URL is injected at build time as `VITE_API_BASE_URL`
-(default `https://dropship-os.onrender.com`).
+(default `https://elberto-shops.onrender.com`).
 
 ## Conventions
 

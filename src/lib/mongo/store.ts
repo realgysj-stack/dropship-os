@@ -20,7 +20,7 @@ export function mongoClient(config: MongoConfig): MongoClient {
   const g = globalThis as GlobalWithMongo;
   if (!g.__dropshipMongo) {
     g.__dropshipMongo = new MongoClient(config.uri, {
-      appName: "dropship-os",
+      appName: "elberto-shops",
       serverSelectionTimeoutMS: CONNECT_TIMEOUT_MS,
       connectTimeoutMS: CONNECT_TIMEOUT_MS,
       maxPoolSize: 5,

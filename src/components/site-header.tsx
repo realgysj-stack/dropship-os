@@ -21,7 +21,7 @@ export async function SiteHeader() {
       </div>
       <div className="shell flex h-[68px] items-center justify-between gap-6">
         <Link href="/" className="display text-[22px] leading-none tracking-tight">
-          Northwind<span className="text-ember">.</span>
+          Elberto<span className="text-ember">.</span>
         </Link>
 
         <nav className="hidden items-center gap-7 text-[13px] font-medium md:flex">

@@ -32,7 +32,6 @@ export function LoginForm() {
           type="email"
           required
           autoComplete="email"
-          defaultValue="admin@northwindsupply.com"
           className="field"
         />
       </div>

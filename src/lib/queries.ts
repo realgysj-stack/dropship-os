@@ -161,7 +161,8 @@ export function getCartLines(cartId: number): CartLine[] {
     image: s(r.hero_image),
     qty: n(r.qty),
     unitPrice: n(r.unit_price_cents),
-    inventory: r.variant_inventory == null ? n(r.inventory) : n(r.variant_inventory),
+    inventory:
+      r.variant_inventory == null ? n(r.inventory) : Math.min(n(r.inventory), n(r.variant_inventory)),
   }));
 }
 
@@ -311,8 +312,8 @@ export function getDashboard(): DashboardData {
     return { revenue, cost: n(row.cost), orders, aov: orders ? Math.round(revenue / orders) : 0 };
   };
 
-  const current = agg(29, 0);
-  const previous = agg(59, 29);
+  const current = agg(30, 0);
+  const previous = agg(60, 30);
 
   const seriesRows = database
     .prepare(
@@ -560,8 +561,8 @@ export type StoreSettings = {
 };
 
 const DEFAULT_SETTINGS: StoreSettings = {
-  storeName: "Northwind Supply",
-  supportEmail: "support@northwindsupply.com",
+  storeName: "Elberto Store",
+  supportEmail: "support@elbertostore.com",
   currency: "USD",
   defaultMarkup: 2.6,
   freeShippingThreshold: 7500,

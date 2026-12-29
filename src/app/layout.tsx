@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
+import { STORE_DESCRIPTION, STORE_NAME, STORE_TAGLINE } from "@/lib/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Northwind Supply — Considered goods, sourced well",
-    template: "%s · Northwind Supply",
+    default: `${STORE_NAME} — ${STORE_TAGLINE}`,
+    template: `%s · ${STORE_NAME}`,
   },
-  description:
-    "Northwind Supply is a design-led dropshipping storefront with automated supplier routing, live inventory sync and a full operations suite.",
+  description: STORE_DESCRIPTION,
   openGraph: {
-    title: "Northwind Supply",
-    description: "Considered goods, sourced well.",
+    title: STORE_NAME,
+    description: STORE_TAGLINE,
     type: "website",
   },
 };

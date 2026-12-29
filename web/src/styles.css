@@ -9,24 +9,30 @@
 }
 
 /* ===========================================================================
-   Northwind Supply storefront
-   Warm paper, ink, one ember accent. Serif display, generous whitespace.
+   Elberto Store storefront
+   Black, crimson and bone. Serif display, generous whitespace.
    =========================================================================== */
 
 :root {
-  --paper: #f8f6f2;
-  --paper-2: #f1ece2;
-  --paper-3: #e9e2d4;
-  --ink: #16150f;
-  --ink-2: #2f2c23;
-  --muted: #6b6355;
-  --line: #ddd5c6;
-  --line-strong: #c9bfac;
-  --ember: #c9482b;
-  --ember-dark: #a5351c;
-  --ember-soft: #f7e4dc;
-  --moss: #3d5c43;
-  --gold: #b07d21;
+  /* Elberto Store — black, crimson, bone. Streetwear after dark. */
+  --paper: #0b0b0c;
+  --paper-2: #121214;
+  --paper-3: #18181b;
+  --ink: #f4f1e9;
+  --ink-2: #d9d4c8;
+  --muted: #a8a396;
+  --line: #2a2a2f;
+  --line-strong: #3a3a41;
+  --ember: #e01b3c;
+  --ember-dark: #b0122c;
+  --ember-soft: #2a1016;
+  --moss: #7fb08a;
+  --gold: #d8a94a;
+
+  --surface: #141416;
+  --surface-2: #1a1a1e;
+  --field: #101012;
+  --on-accent: #ffffff;
 
   --radius: 3px;
   --radius-lg: 6px;
@@ -36,9 +42,9 @@
   --serif: "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 
-  --shadow-sm: 0 1px 2px rgba(22, 21, 15, 0.06);
-  --shadow-md: 0 12px 32px -18px rgba(22, 21, 15, 0.35);
-  --shadow-lg: 0 28px 60px -28px rgba(22, 21, 15, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 12px 32px -18px rgba(0, 0, 0, 0.75);
+  --shadow-lg: 0 28px 60px -28px rgba(0, 0, 0, 0.85);
 }
 
 *,
@@ -283,6 +289,11 @@ main:focus {
   transform: none;
 }
 
+.btn:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+
 .btn-solid {
   --btn-bg: var(--ink);
   --btn-fg: var(--paper);
@@ -346,7 +357,7 @@ main:focus {
   width: 100%;
   min-height: 48px;
   padding: 0.7rem 0.9rem;
-  background: #fffdf9;
+  background: var(--field);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   font-size: 1rem;
@@ -423,7 +434,7 @@ select.input {
 
 .field.has-error .input {
   border-color: var(--ember);
-  background: #fff8f5;
+  background: var(--ember-soft);
 }
 
 .field-grid {
@@ -520,7 +531,7 @@ select.input {
   text-transform: none;
   font-weight: 500;
   border-color: var(--line-strong);
-  background: #fffdf9;
+  background: var(--field);
   cursor: pointer;
   text-align: left;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
@@ -548,7 +559,7 @@ select.input {
 .alert {
   border: 1px solid var(--ember);
   border-left-width: 3px;
-  background: #fdf3f0;
+  background: var(--ember-soft);
   border-radius: var(--radius);
   padding: 1rem 1.15rem;
   display: flex;
@@ -561,7 +572,7 @@ select.input {
 .alert-title {
   font-weight: 600;
   font-size: 0.9375rem;
-  color: var(--ember-dark);
+  color: #ff8fa0;
 }
 
 .alert-body {
@@ -583,7 +594,7 @@ select.input {
 .alert-success {
   border-color: var(--moss);
   border-left-color: var(--moss);
-  background: #f1f5ee;
+  background: #121a14;
 }
 
 .alert-success .alert-body {
@@ -597,7 +608,7 @@ select.input {
   border-radius: var(--radius-lg);
   padding: clamp(2rem, 5vw, 3.5rem) 1.5rem;
   text-align: center;
-  background: #fbf9f5;
+  background: var(--surface-2);
 }
 
 .empty-mark {
@@ -631,7 +642,7 @@ select.input {
 
 .skeleton {
   display: block;
-  background: linear-gradient(100deg, var(--paper-2) 20%, #f7f3ec 40%, var(--paper-2) 60%);
+  background: linear-gradient(100deg, var(--paper-2) 20%, #2f2f36 40%, var(--paper-2) 60%);
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
   border-radius: 2px;
@@ -833,14 +844,14 @@ select.input {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(248, 246, 242, 0.94);
+  background: rgba(11, 11, 12, 0.92);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
 
 .promo {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--ember-dark);
+  color: var(--on-accent);
 }
 
 .promo-inner {
@@ -1072,7 +1083,7 @@ select.input {
   justify-content: space-between;
   gap: 1rem;
   padding: 0.9rem 1rem;
-  background: rgba(248, 246, 242, 0.94);
+  background: rgba(11, 11, 12, 0.92);
   backdrop-filter: blur(8px);
   border-radius: var(--radius);
 }
@@ -1386,7 +1397,7 @@ select.input {
   padding: 1.5rem 1.25rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: #fbf9f5;
+  background: var(--surface-2);
   min-height: 110px;
   justify-content: flex-end;
   transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
@@ -1395,7 +1406,7 @@ select.input {
 .category-tile:hover {
   border-color: var(--ink);
   transform: translateY(-2px);
-  background: #fffdf9;
+  background: var(--field);
 }
 
 .category-name {
@@ -1798,7 +1809,7 @@ select.input {
   align-items: center;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: #fffdf9;
+  background: var(--field);
   height: 52px;
   overflow: hidden;
 }
@@ -2055,7 +2066,7 @@ select.input {
 .summary {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: #fbf9f5;
+  background: var(--surface-2);
   padding: clamp(1.25rem, 2.4vw, 1.75rem);
   position: sticky;
   top: 110px;
@@ -2304,7 +2315,7 @@ select.input {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: clamp(1.25rem, 3vw, 1.75rem);
-  background: #fbf9f5;
+  background: var(--surface-2);
 }
 
 .gate-form .btn {
@@ -2313,7 +2324,7 @@ select.input {
 
 .confirmation {
   border: 1px solid var(--moss);
-  background: #f1f5ee;
+  background: #121a14;
   border-radius: var(--radius-lg);
   padding: clamp(1.25rem, 3vw, 1.75rem);
   margin-block: 1.25rem;
@@ -2368,21 +2379,21 @@ select.input {
 
 .status-shipped,
 .status-delivered {
-  background: #eef3ec;
-  border-color: #b8cbb6;
+  background: #131d16;
+  border-color: #2c4433;
   color: var(--moss);
 }
 
 .status-cancelled {
-  background: #fbeae5;
-  border-color: #e3b6a9;
-  color: var(--ember-dark);
+  background: var(--ember-soft);
+  border-color: #5a1b28;
+  color: #ff8fa0;
 }
 
 .status-processing {
-  background: #f5efe1;
-  border-color: #d9c9a1;
-  color: #7a5a14;
+  background: #1d1810;
+  border-color: #4a3a1c;
+  color: var(--gold);
 }
 
 .order-grid {
@@ -3324,12 +3335,12 @@ select.input {
   border: 1px solid var(--ember);
   border-radius: var(--radius-lg);
   background: var(--ember-soft);
-  color: var(--ember-dark);
+  color: #ff8fa0;
   transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .asst-handoff:hover {
-  background: #f2d6ca;
+  background: #3a1620;
   box-shadow: var(--shadow-sm);
 }
 

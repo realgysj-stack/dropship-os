@@ -48,13 +48,13 @@ describe("demoCounts", () => {
     `);
     database.prepare("INSERT INTO customers (email) VALUES (?), (?), (?)").run(
       "amelia.hart@example.com",
-      "real.buyer@northwindsupply.com",
+      "real.buyer@elbertostore.com",
       "LIAM.OCONNOR@Example.com",
     );
     database.prepare("INSERT INTO orders (email) VALUES (?), (?), (?)").run(
       "amelia.hart@example.com",
-      "real.buyer@northwindsupply.com",
-      "real.buyer@northwindsupply.com",
+      "real.buyer@elbertostore.com",
+      "real.buyer@elbertostore.com",
     );
     database.prepare("INSERT INTO order_items (order_id) VALUES (1), (1), (2)").run();
   });

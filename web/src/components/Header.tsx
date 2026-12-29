@@ -1,4 +1,5 @@
 import { Link, useLocation } from "../router";
+import { STORE_NAME } from "../lib/brand";
 import { useCart } from "../lib/cart-context";
 import { listProducts } from "../lib/api";
 import { useAsyncData } from "../lib/use-async-data";
@@ -27,8 +28,8 @@ export function Header() {
 
       <div className="masthead">
         <div className="shell masthead-inner">
-          <Link to="/" className="wordmark" aria-label="Northwind Supply, home">
-            Northwind<span className="wordmark-dot">.</span>
+          <Link to="/" className="wordmark" aria-label={`${STORE_NAME}, home`}>
+            Elberto<span className="wordmark-dot">.</span>
           </Link>
 
           <nav className="primary-nav" aria-label="Primary">

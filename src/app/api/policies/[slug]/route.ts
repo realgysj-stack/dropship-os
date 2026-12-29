@@ -44,10 +44,10 @@ const POLICIES: Record<string, Policy> = {
     title: "Contact",
     intro: "Real people, usually within a few hours.",
     sections: [
-      { heading: "Support", body: "Email support@northwindsupply.com or use the chat widget on any product page. Hours are 8am-8pm UTC, seven days." },
+      { heading: "Support", body: "Email support@elbertostore.com or use the chat widget on any product page. Hours are 8am-8pm UTC, seven days." },
       { heading: "Order changes", body: "Need to change an address? Reply to your confirmation email within 60 minutes and we'll intercept the supplier order." },
-      { heading: "Wholesale", body: "For volumes above 50 units email wholesale@northwindsupply.com with your company details." },
-      { heading: "Press", body: "Product samples and imagery: press@northwindsupply.com." },
+      { heading: "Wholesale", body: "For volumes above 50 units email wholesale@elbertostore.com with your company details." },
+      { heading: "Press", body: "Product samples and imagery: press@elbertostore.com." },
     ],
   },
   privacy: {
@@ -57,7 +57,7 @@ const POLICIES: Record<string, Policy> = {
       { heading: "What we collect", body: "Name, email, shipping address, order history and basic analytics. Payment details are handled by our payment processor and never stored on our servers." },
       { heading: "How we use it", body: "To fulfil orders, provide support, prevent fraud and send order updates. Marketing email is opt-in only." },
       { heading: "Sharing", body: "We share the shipping details required with the supplier fulfilling your order and with the carrier. We never sell personal data." },
-      { heading: "Your rights", body: "Request a copy or deletion of your data any time by emailing privacy@northwindsupply.com. We respond within 30 days." },
+      { heading: "Your rights", body: "Request a copy or deletion of your data any time by emailing privacy@elbertostore.com. We respond within 30 days." },
     ],
   },
   terms: {

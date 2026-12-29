@@ -14,7 +14,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </aside>
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-4 border-b border-[#e6e4dd] bg-admin px-5 py-3 lg:hidden">
-          <span className="display text-lg text-white">Northwind<span className="text-ember">.</span></span>
+          <span className="display text-lg text-white">Elberto<span className="text-ember">.</span></span>
           <nav className="flex gap-1 overflow-x-auto text-[12px] text-white/70">
             <a href="/admin" className="rounded-full px-3 py-1.5 hover:bg-white/10">Overview</a>
             <a href="/admin/orders" className="rounded-full px-3 py-1.5 hover:bg-white/10">Orders</a>

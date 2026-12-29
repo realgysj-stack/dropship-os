@@ -1,6 +1,6 @@
 /**
  * GitHub Pages has no SPA rewrite. Copying index.html to 404.html lets a deep link
- * such as /dropship-os/products/aurora-anc-headphones boot the app, which then
+ * such as /elberto-shops/products/aurora-anc-headphones boot the app, which then
  * renders the right route client-side.
  */
 import { copyFile, access } from "node:fs/promises";

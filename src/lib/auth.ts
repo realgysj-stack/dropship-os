@@ -41,7 +41,7 @@ function recordFailure(key: string) {
 export async function login(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
   const key = email.trim().toLowerCase();
   if (!key || !password) return { ok: false, error: "Email and password are required." };
-  const limited = throttled(key);
+  if (throttled(key)) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
 
   const row = db().prepare("SELECT id, email, name, role, password_hash FROM users WHERE LOWER(email) = ?").get(key) as
     | { id: number; email: string; name: string; role: string; password_hash: string }
@@ -58,7 +58,7 @@ export async function login(email: string, password: string): Promise<{ ok: bool
 
   if (!passwordOk) {
     recordFailure(key);
-    return { ok: false, error: limited ? "Too many attempts. Try again in a few minutes." : "Those credentials don't match an account." };
+    return { ok: false, error: "Those credentials don't match an account." };
   }
 
   if (!row) return { ok: false, error: "Those credentials don't match an account." };

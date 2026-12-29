@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { ArrowUpRight, Store } from "lucide-react";
+import { PLATFORM_NAME } from "@/lib/brand";
 import { resolveStorefrontUrl } from "@/lib/storefront-redirect";
 
 export const metadata: Metadata = {
-  title: "Northwind Supply — shop moved",
-  description: "This server runs the Northwind Supply operations console and API. The shop lives on GitHub Pages.",
+  title: `${PLATFORM_NAME} — console`,
+  description: `This server runs the ${PLATFORM_NAME} operations console and API. The shop lives on GitHub Pages.`,
   robots: { index: false, follow: false },
 };
 
@@ -20,7 +21,7 @@ export default function RootPage() {
         <span className="mx-auto grid size-11 place-items-center rounded-full bg-ember-soft text-ember">
           <Store className="size-5" aria-hidden />
         </span>
-        <p className="eyebrow mt-6">Northwind Supply</p>
+        <p className="eyebrow mt-6">{PLATFORM_NAME}</p>
         <h1 className="mt-3 text-[clamp(1.9rem,4vw,2.6rem)] leading-[1.05]">The shop has moved.</h1>
         <p className="mx-auto mt-4 max-w-sm text-sm leading-relaxed text-muted">
           This server runs the operations console and the store API. Browsing, the bag and checkout all live on the

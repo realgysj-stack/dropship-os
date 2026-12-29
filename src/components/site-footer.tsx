@@ -36,7 +36,7 @@ export function SiteFooter() {
     <footer className="mt-24 border-t border-line bg-paper-2">
       <div className="shell grid gap-12 py-16 md:grid-cols-[1.4fr_repeat(3,1fr)]">
         <div>
-          <p className="display text-2xl">Northwind<span className="text-ember">.</span></p>
+          <p className="display text-2xl">Elberto<span className="text-ember">.</span></p>
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">
             Considered goods from vetted makers, shipped from the warehouse closest to you. Every order is routed to the
             supplier with the best lead time and reliability score.
@@ -66,7 +66,7 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="shell flex flex-col gap-3 border-t border-line py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-        <p>© {new Date().getFullYear()} Northwind Supply. All rights reserved.</p>
+        <p>© {new Date().getFullYear()} Elberto Store. All rights reserved.</p>
         <p>Built with Next.js · SQLite · deployed anywhere</p>
       </div>
     </footer>

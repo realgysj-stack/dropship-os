@@ -40,9 +40,9 @@ export function AdminNav({ user }: { user: { name: string; email: string } }) {
     <div className="flex h-full flex-col">
       <div className="px-5 pb-2 pt-6">
         <Link href="/" className="display text-xl text-white">
-          Northwind<span className="text-ember">.</span>
+          Elberto<span className="text-ember">.</span>
         </Link>
-        <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-white/35">Operations</p>
+        <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-white/70">Shops</p>
       </div>
 
       <nav className="mt-5 flex-1 space-y-0.5 px-3">

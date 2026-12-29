@@ -16,7 +16,7 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
 
   try {
     const product = getProductBySlug(slug);
-    if (!product || product.status === "archived") {
+    if (!product || product.status !== "active") {
       return apiError("We couldn't find that product.", 404);
     }
 

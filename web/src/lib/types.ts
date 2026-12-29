@@ -1,4 +1,4 @@
-/** Shapes returned by the Dropship OS JSON API. Money is always integer cents. */
+/** Shapes returned by the Elberto Store JSON API. Money is always integer cents. */
 
 export type Variant = {
   id: number;

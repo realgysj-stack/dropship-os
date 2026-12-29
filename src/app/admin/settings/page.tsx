@@ -39,7 +39,7 @@ export default function SettingsPage() {
       {process.env.NODE_ENV !== "production" ? (
         <div className="mt-3 max-w-3xl rounded-xl border border-dashed border-line-strong bg-paper-2 p-5 text-[12px] leading-relaxed text-muted">
           <p className="font-medium text-ink">Local development sign-in</p>
-          <p className="mt-1 tabular">admin@northwindsupply.com</p>
+          <p className="mt-1 tabular">admin@elbertostore.com</p>
           <p className="tabular">ChangeMe123!</p>
           <p className="mt-2">
             These credentials only exist in development. Set ADMIN_EMAIL and ADMIN_PASSWORD before deploying; the seed never

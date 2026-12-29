@@ -152,7 +152,7 @@ describe("answering real questions", () => {
 
 describe("model grounding", () => {
   const facts = [
-    "STORE: Northwind Supply",
+    "STORE: Elberto Store",
     "FREE SHIPPING THRESHOLD: 75.00 USD",
     "CATALOGUE:",
     "- Aurora ANC Headphones | 189.00 USD | 12 in stock | rated 4.8 from 1240 reviews | Audio",

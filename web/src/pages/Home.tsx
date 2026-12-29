@@ -23,22 +23,22 @@ export function HomePage() {
       <section className="hero">
         <div className="shell hero-grid">
           <div className="hero-copy">
-            <p className="eyebrow">Small catalogue, carefully kept</p>
+            <p className="eyebrow">Elberto — stories you can wear</p>
             <h1 className="hero-title">
-              Goods worth
+              Wear the
               <br />
-              keeping.
+              story.
             </h1>
             <p className="hero-lede">
-              Audio, home and travel pieces from makers we have tested ourselves. Nothing disposable, nothing
-              drop-shipped blind, and no inflated list prices.
+              Small-run gear and wearables from the Elberto universe: made to be used, shipped tracked,
+              and priced without the theatre.
             </p>
             <div className="hero-actions">
               <Link to="/products" className="btn btn-solid btn-lg">
-                Shop the catalogue
+                Shop the drop
               </Link>
               <Link to="/policies/sourcing" className="btn btn-quiet btn-lg">
-                How we source
+                How it is made
               </Link>
             </div>
             <p className="hero-foot">Free shipping over $75 · 30-day returns · Tracked delivery</p>

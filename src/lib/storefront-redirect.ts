@@ -12,7 +12,7 @@
  */
 
 /** Where the storefront lives when `STOREFRONT_URL` is not set. */
-export const DEFAULT_STOREFRONT_URL = "https://realgysj-stack.github.io/dropship-os";
+export const DEFAULT_STOREFRONT_URL = "https://realgysj-stack.github.io/elberto-shops";
 
 /**
  * First path segments that belong to the customer storefront.
@@ -53,7 +53,7 @@ export function isStorefrontPath(pathname: string): boolean {
 /**
  * Build the absolute storefront URL for a request, preserving its path and query.
  * `/products/trail-hydration-bottle?a=1` becomes
- * `https://…/dropship-os/products/trail-hydration-bottle?a=1`.
+ * `https://…/elberto-shops/products/trail-hydration-bottle?a=1`.
  */
 export function storefrontRedirectUrl(
   pathname: string,

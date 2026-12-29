@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
-/** Vite's BASE_URL, e.g. "/dropship-os/". Empty string when served from a domain root. */
+/** Vite's BASE_URL, e.g. "/elberto-shops/". Empty string when served from a domain root. */
 export const BASE_PATH = import.meta.env.BASE_URL.replace(/\/+$/, "");
 
 export type Location = { pathname: string; search: string };

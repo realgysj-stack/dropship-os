@@ -1,3 +1,4 @@
+import { STORE_NAME, STORE_TAGLINE } from "./lib/brand";
 import { Component, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { CartProvider } from "./lib/cart-context";
 import { Link, RouterProvider, matchPath, useLocation } from "./router";
@@ -52,9 +53,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
 function useDocumentTitle() {
   const { pathname, search } = useLocation();
   useEffect(() => {
-    const suffix = "Northwind Supply";
+    const suffix = STORE_NAME;
     let title = suffix;
-    if (pathname === "/") title = `${suffix} — considered goods, sourced well`;
+    if (pathname === "/") title = `${suffix} — ${STORE_TAGLINE}`;
     else if (pathname === "/products") {
       const category = new URLSearchParams(search).get("category");
       title = category ? `${category} — ${suffix}` : `Shop all — ${suffix}`;

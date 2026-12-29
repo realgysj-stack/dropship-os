@@ -22,8 +22,9 @@ export async function cartTotals() {
   const jar = await cookies();
   const rawCode = jar.get(DISCOUNT_COOKIE)?.value ?? null;
   const applied = evaluateDiscount(rawCode, subtotal);
-  // An expired or maxed-out code must not silently block checkout later.
-  if (rawCode && !applied.code) jar.delete(DISCOUNT_COOKIE);
+  // Read-only during render: an expired or maxed-out code is ignored here and
+  // cleared only inside a server action. Deleting the cookie during a server
+  // component render throws in Next 16 and would 500 every page for that shopper.
   const money = totalsFor(subtotal, applied);
   return {
     lines,
@@ -329,11 +330,11 @@ export async function placeOrderAction(_prev: CheckoutState, formData: FormData)
 
       database
         .prepare("INSERT INTO events (type, message, meta) VALUES ('order', ?, ?)")
-        .run(`${orderNumber} placed by ${fullName} · ${(money.total / 100).toFixed(2)} ${settings.currency}`, JSON.stringify({ orderId }));
+        .run(`${orderNumber} · ${(money.total / 100).toFixed(2)} ${settings.currency}`, JSON.stringify({ orderId }));
     });
   } catch (error) {
     if (error instanceof OrderError) return { error: error.message };
-    console.error("placeOrder failed", { cartId, email }, error);
+    console.error("placeOrder failed", { cartId }, error);
     return { error: "We couldn't place that order. Please try again." };
   }
 
