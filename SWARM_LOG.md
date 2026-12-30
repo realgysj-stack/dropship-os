@@ -514,3 +514,46 @@ Clean cells reported: admin auth surface, login redirect, cookie flags, action a
 | F24 | medium | cart token insert failure swallowed with no log; storage errors look like a missing cart (src/lib/api.ts:120-128) | trigger abort gives 500 with zero log lines | open |
 | F25 | medium | stored-JSON parse failure logs no record/field and silently downgrades settings (tax, free-shipping threshold) (src/lib/queries.ts:17-26) | taxRate 20 -> 8 on corrupt settings row | open |
 | F26 | medium | cart refresh never aborts; late response from the previous shop overwrites the current shop's cart (web/src/lib/cart-context.tsx:54-74) | repro: 200-cent shop-b cart replaced by 100-cent shop-a cart | open |
+
+## Remediation record — round 1 (commit 9230492)
+
+Fixes applied and verified in the committed tree (`npx tsc --noEmit`, `npx vitest run`, `npm run build`,
+`cd web && npm run build` all green; 48 test files / 735 tests):
+
+| id | defect | fix | proof |
+| --- | --- | --- | --- |
+| F27 | tax truncated half cents (7.25% of 200¢ gave 14, not 15) | `Math.round((base * rate) / 100)` in `src/lib/pricing.ts` | new `describe("tax rounding")` case in tests/pricing.test.ts asserts tax 15 / total 910 and passes |
+| F21 | an unverified Firebase email could sign into an existing merchant account (takeover) | `signInWithVerifiedEmail` takes `emailVerified`; unverified may create its own shop but is refused for an existing account; session route passes `claims.emailVerified` | typecheck + full suite; existing firebase-token tests still pass (google_verified path) |
+| F28 | every store code address 404'd: `/^STORE-(\d+)$/` matched against lowercased input | regex lowercased; code parsed before slug in `getStoreByAddress` | tests/store-address.test.ts covers slug/code equivalence and case-insensitivity |
+| F29 | public signup could take a code-shaped slug and capture another store's canonical address | `uniqueSlug` refuses reserved route names and `store-\d+`; `createStore` refuses code-shaped slugs | tests/store-address.test.ts + signup flows; slug "Store 002" now resolves to store-002-2 |
+| G1 | failed boot restore uploaded the seed database over the newest snapshot (data loss on next boot) | `bootMongoSync` returns on restore failure without arming the snapshot loop | tests/mongo.test.ts green; loop no longer started on failure |
+| G2 | restore/snapshot diagnostics dropped stack and cause | `log()` prints stack + cause for Error details | code inspected; no test asserts log text |
+| G3 | a missing MONGODB_URI disabled backups with no log line | instrumentation logs every boot outcome, failures at error level | code inspected |
+| G4 | order lookup: retry with the same email never re-requested; previous order's email leaked into the next lookup | `attempt` nonce in the async deps; email/submitted reset when the order number changes (web/src/pages/Order.tsx) | web build green; behaviour verified by reading the dep array |
+| G5 | intent-training cron image lacked tsconfig.train.json, scripts/, src/ | Dockerfile runner copies all three | `npx tsc -p tsconfig.train.json` exits 0 |
+| G6 | NLG lowercased the pronoun "I" | `decapitalise` returns early for "I" | code inspected |
+| G7 | docs promised a master-store cart fallback the routes now refuse | docs/API_CONTRACT.md documents the required X-Store-Slug and the 409 cross-shop rule | matches src/app/api/cart/* behaviour and tests/store-checkout.test.ts |
+
+Still open at this commit, highest severity first (all with evidence in the sections above):
+
+| id | severity | defect | where |
+| --- | --- | --- | --- |
+| F10/F13/F14 | major | double base-path strip, reserved slugs accepted as shop slugs, trailing-slash 404s | web/src/lib/paths.ts:52, web/src/router.tsx:18-25, src/lib/merchants.ts:89-108 |
+| F8/F9 | major | assistant cites products it did not validate against the shop | src/lib/assistant-model.ts:724-727,285-289 |
+| G8 | major | unbounded catalogue result set (~7.7 s, 9.7 MB JSON at 50k products) | src/lib/queries.ts:107, src/lib/stores.ts:195-196, src/app/api/products/route.ts |
+| G9 | medium | `updateMerchantListing` has no licence gate | src/lib/merchants.ts:614-640 |
+| G10 | medium | builder assistant accepts "49 dollars"/"USD 49"/"£49" licence figures | src/lib/builder-assistant.ts:122 |
+| G11 | medium | retrieved knowledge can forge the REFERENCE sentinel in the system prompt | src/lib/ai/prompt.ts:51-64 |
+| G12 | medium | Terms claim tax-inclusive prices while tax is added at checkout | src/lib/policies.ts:112 vs src/lib/pricing.ts:26-27 |
+| G13 | medium | training mislabels re-used seed sentences as source "seed"; sub-floor model persisted as "succeeded" | src/lib/ml/intent-training.ts:86,119-135 |
+| G14 | medium | Printful listed twice in the supplier comparison (duplicate React key, 12 vs 11 vendors) | src/lib/setup/suppliers-a.ts:310, suppliers-b.ts:10 |
+| G15 | medium | health endpoint reports ok while the boot restore failed | src/app/api/health/route.ts:5-8 |
+| G16 | medium | order lookup error state has no retry control beyond the email form | web/src/pages/Order.tsx (partially addressed by G4) |
+| G17 | minor | featured sort has no supporting index (117 ms vs 0.17 ms at 50k rows) | src/lib/queries.ts:106, src/lib/schema.ts:56-57 |
+| G18 | minor | theme_color is never set, so shop heroes render a 2.5:1 accent label | web/src/styles.css:6045-6047, src/lib/schema.ts:94 |
+| G19 | minor | checkout requires a state/region its own API accepts as optional | web/src/pages/Checkout.tsx:39-54 vs src/app/api/checkout/route.ts:51-58 |
+| G20 | minor | failed DB open leaks the handle and re-runs the bootstrap on every request | src/lib/db.ts:36-47 |
+
+Test-suite quality gaps reported but not fixed (assertions that cannot fail, uncovered store-address
+surface): tests/stores.test.ts:86-87, tests/store-checkout.test.ts:144,196. The store-address surface now
+has tests/store-address.test.ts; the two vacuous assertions remain.
