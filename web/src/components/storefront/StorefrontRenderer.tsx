@@ -144,6 +144,7 @@ function renderSection(section: LayoutSection, common: SectionCommon, controls?:
           controls={controls}
         />
       );
+    }
     case "categories":
       return <CategoriesSection {...common} title={str(p.title)} subtitle={str(p.subtitle)} />;
     case "richText":
