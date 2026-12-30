@@ -1021,6 +1021,7 @@ function MerchProductForm({
         <div className="field">
           <label className="field-label" htmlFor="merch-stock">Stock quantity</label>
           <input id="merch-stock" className="input" type="number" min="0" step="1" value={inventory} onChange={(event) => setInventory(event.target.value)} />
+          <p className="field-hint">Enter how many units you actually have available. Zero means sold out.</p>
         </div>
         <div className="field merchant-merch-description">
           <label className="field-label" htmlFor="merch-description">Product details</label>
