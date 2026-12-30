@@ -3,33 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { createListing, createStore, getStoreById, setListingVisibility } from "@/lib/stores";
+import { createListing, getStoreById, setListingVisibility } from "@/lib/stores";
 import type { FormState } from "@/app/actions/admin";
 
 function event(type: string, message: string, meta: Record<string, unknown> = {}) {
   db().prepare("INSERT INTO events (type, message, meta) VALUES (?, ?, ?)").run(type, message, JSON.stringify(meta));
-}
-
-/** Create a merchant storefront. The master store is created by the migration, never here. */
-export async function createStoreAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  await requireUser();
-  const name = String(formData.get("name") ?? "").trim();
-  const slug = String(formData.get("slug") ?? "").trim().toLowerCase();
-  const tagline = String(formData.get("tagline") ?? "").trim();
-
-  const fieldErrors: Record<string, string> = {};
-  if (name.length < 2) fieldErrors.name = "Give the store a name.";
-  if (!/^[a-z0-9][a-z0-9-]{1,48}$/.test(slug)) {
-    fieldErrors.slug = "Use lowercase letters, numbers and dashes (2-49 characters).";
-  }
-  if (Object.keys(fieldErrors).length) return { fieldErrors };
-
-  const result = createStore({ slug, name, tagline });
-  if (!result.ok) return { error: result.error, fieldErrors: { slug: result.error } };
-
-  event("store", `Store ${name} created`, { storeId: result.id, slug });
-  revalidatePath("/admin/stores");
-  return { success: `${name} created. Distribute products to it below.` };
 }
 
 /**

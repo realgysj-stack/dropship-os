@@ -42,6 +42,9 @@ export function Header() {
               </Link>
             ))}
             <Link to="/policies/shipping">Shipping</Link>
+            <Link to="/sell" aria-current={pathname === "/sell" ? "page" : undefined}>
+              Open a shop
+            </Link>
           </nav>
 
           <div className="masthead-actions">

@@ -1,39 +1,10 @@
 "use client";
 
 import { useActionState } from "react";
-import { createListingAction, createStoreAction } from "@/app/actions/stores";
+import { createListingAction } from "@/app/actions/stores";
 import type { FormState } from "@/app/actions/admin";
 
 const empty: FormState = {};
-
-export function StoreForm() {
-  const [state, action, pending] = useActionState(createStoreAction, empty);
-  return (
-    <form action={action} className="space-y-3 p-4">
-      <p className="text-[11px] uppercase tracking-[0.2em] text-muted">New storefront</p>
-      <div>
-        <label className="label" htmlFor="store-name">Store name</label>
-        <input id="store-name" name="name" className="input" placeholder="Northline Supply" required />
-        {state.fieldErrors?.name && <p className="mt-1 text-[12px] text-red-600">{state.fieldErrors.name}</p>}
-      </div>
-      <div>
-        <label className="label" htmlFor="store-slug">Store address</label>
-        <input id="store-slug" name="slug" className="input" placeholder="northline-supply" required />
-        <p className="mt-1 text-[11px] text-muted">Lowercase letters, numbers and dashes. Used as ?store=.</p>
-        {state.fieldErrors?.slug && <p className="mt-1 text-[12px] text-red-600">{state.fieldErrors.slug}</p>}
-      </div>
-      <div>
-        <label className="label" htmlFor="store-tagline">Tagline</label>
-        <input id="store-tagline" name="tagline" className="input" placeholder="Field gear, chosen slowly." />
-      </div>
-      {state.error && <p className="text-[12px] text-red-600">{state.error}</p>}
-      {state.success && <p className="text-[12px] text-emerald-700">{state.success}</p>}
-      <button type="submit" className="btn btn-primary w-full" disabled={pending}>
-        {pending ? "Creating..." : "Create store"}
-      </button>
-    </form>
-  );
-}
 
 export function ListingForm({
   stores,

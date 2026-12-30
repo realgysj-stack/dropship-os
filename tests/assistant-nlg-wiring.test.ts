@@ -270,8 +270,8 @@ describe("branches that were not rephrased still carry their facts", () => {
   it("keeps the merchant facts and the handoff address", () => {
     const result = answerAssistant({ message: "how do I open a shop" });
     expect(result.intent).toBe("merchant");
-    expect(result.reply).toMatch(/cannot open a shop/i);
-    expect(result.reply).toContain("onboarding");
+    expect(result.reply).toMatch(/open a shop/i);
+    expect(result.reply).toContain("licence");
   });
 });
 

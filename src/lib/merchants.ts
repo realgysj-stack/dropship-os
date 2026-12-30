@@ -1,0 +1,511 @@
+/**
+ * Self-serve merchants: signup, licence, session and the private workshop dashboard.
+ *
+ * Security model: a merchant is not a `users` row. Merchant access is a bearer token in
+ * `merchant_sessions`, bound to exactly one store. Every read and write below takes the
+ * authenticated merchant and derives `store_id` from that token — never from the request.
+ * Staff cookies are never consulted here, so no console route can read a merchant's private
+ * analytics, and a merchant can never reach another store's numbers.
+ */
+import { db } from "./db";
+import { hashPassword, randomToken, verifyPassword } from "./crypto";
+import { createListing, getStoreById, getStoreBySlug } from "./stores";
+import type { Store } from "./types";
+
+type Row = Record<string, unknown>;
+
+const n = (value: unknown): number => (typeof value === "number" ? value : Number(value ?? 0));
+const s = (value: unknown): string => (value == null ? "" : String(value));
+
+/** One-off fee a merchant pays before their shop may sell. Overridable for each deployment. */
+export function licenceFeeCents(): number {
+  const raw = Number(process.env.MERCHANT_LICENCE_FEE_CENTS);
+  return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 2900;
+}
+
+const SESSION_DAYS = 30;
+
+export type Merchant = { id: number; email: string; name: string; storeId: number };
+
+export type Licence = {
+  status: "unpaid" | "paid";
+  feeCents: number;
+  reference: string;
+  paidAt: string | null;
+};
+
+export type MerchantStore = Pick<Store, "id" | "slug" | "name" | "tagline" | "status" | "currency">;
+
+export type DashboardListing = {
+  id: number;
+  productId: number;
+  title: string;
+  priceCents: number;
+  masterPriceCents: number;
+  visible: boolean;
+};
+
+export type CatalogueItem = {
+  id: number;
+  slug: string;
+  title: string;
+  category: string;
+  masterPriceCents: number;
+  listing: { id: number; priceCents: number; visible: boolean } | null;
+};
+
+export type MerchantAnalytics = {
+  revenueCents: number;
+  orders: number;
+  units: number;
+  averageOrderCents: number;
+  last30RevenueCents: number;
+  last30Orders: number;
+  topProducts: { productId: number | null; title: string; units: number; revenueCents: number }[];
+  recentOrders: { number: string; customerName: string; totalCents: number; status: string; createdAt: string }[];
+  daily: { day: string; revenueCents: number; orders: number }[];
+};
+
+export type MerchantDashboard = {
+  merchant: { email: string; name: string };
+  store: MerchantStore;
+  licence: Licence;
+  analytics: MerchantAnalytics;
+  listings: DashboardListing[];
+  catalogue: CatalogueItem[];
+};
+
+export type SignupInput = { storeName: string; email: string; password: string; name?: string };
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; fieldErrors?: Record<string, string> };
+
+/* -------------------------------- validation ------------------------------- */
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+
+function slugify(name: string): string {
+  const base = name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+  if (base.length >= 2) return base;
+  return base.length === 1 ? `${base}-shop` : "shop";
+}
+
+function uniqueSlug(name: string): string {
+  const base = slugify(name);
+  if (!getStoreBySlug(base)) return base;
+  for (let i = 2; i < 60; i += 1) {
+    const candidate = `${base}-${i}`.slice(0, 49).replace(/-+$/g, "");
+    if (SLUG_RE.test(candidate) && !getStoreBySlug(candidate)) return candidate;
+  }
+  return "";
+}
+
+/* --------------------------------- sessions -------------------------------- */
+
+function isoExpiry(days: number): string {
+  return new Date(Date.now() + days * 86400000).toISOString().replace("T", " ").slice(0, 19);
+}
+
+function issueSession(merchantId: number): string {
+  const token = randomToken(32);
+  db().prepare("INSERT INTO merchant_sessions (id, merchant_id, expires_at) VALUES (?, ?, ?)").run(
+    token,
+    merchantId,
+    isoExpiry(SESSION_DAYS),
+  );
+  return token;
+}
+
+export function resolveMerchantSession(token: string | null | undefined): Merchant | null {
+  const clean = typeof token === "string" ? token.trim() : "";
+  if (!clean) return null;
+  const row = db()
+    .prepare(
+      `SELECT m.id, m.email, m.name, m.store_id
+       FROM merchant_sessions s JOIN merchant_accounts m ON m.id = s.merchant_id
+       WHERE s.id = ? AND s.expires_at > datetime('now')`,
+    )
+    .get(clean) as Row | undefined;
+  if (!row) return null;
+  return { id: n(row.id), email: s(row.email), name: s(row.name), storeId: n(row.store_id) };
+}
+
+export function logoutMerchant(token: string | null | undefined): void {
+  const clean = typeof token === "string" ? token.trim() : "";
+  if (!clean) return;
+  db().prepare("DELETE FROM merchant_sessions WHERE id = ?").run(clean);
+}
+
+/** Read a bearer token from an Authorization header. */
+export function bearerToken(request: Request): string | null {
+  const header = request.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match && match[1] ? match[1].trim() : null;
+}
+
+/* ---------------------------------- signup --------------------------------- */
+
+type Attempt = { count: number; first: number };
+const attempts = new Map<string, Attempt>();
+const WINDOW_MS = 10 * 60 * 1000;
+const MAX_ATTEMPTS = 8;
+
+function throttled(key: string): boolean {
+  const entry = attempts.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.first > WINDOW_MS) {
+    attempts.delete(key);
+    return false;
+  }
+  return entry.count >= MAX_ATTEMPTS;
+}
+
+function recordFailure(key: string) {
+  if (attempts.size > 5000) attempts.clear();
+  const entry = attempts.get(key);
+  if (!entry || Date.now() - entry.first > WINDOW_MS) attempts.set(key, { count: 1, first: Date.now() });
+  else entry.count += 1;
+}
+
+/**
+ * Create a merchant account, its pending storefront and an unpaid licence in one
+ * transaction. The slug is derived from the shop name so the form only needs a name,
+ * an email and a password; a clash is resolved with a numeric suffix, never an error.
+ */
+export function signupMerchant(input: SignupInput): Result<{ token: string; merchant: Merchant; store: MerchantStore; licence: Licence }> {
+  const storeName = input.storeName.trim().replace(/\s+/g, " ");
+  const email = input.email.trim().toLowerCase();
+  const password = input.password;
+  const name = (input.name ?? "").trim();
+
+  const fieldErrors: Record<string, string> = {};
+  if (storeName.length < 2 || storeName.length > 60) fieldErrors.storeName = "Use a shop name between 2 and 60 characters.";
+  if (!EMAIL_RE.test(email)) fieldErrors.email = "Enter a valid email address.";
+  if (password.length < 8) fieldErrors.password = "Use at least 8 characters.";
+  if (Object.keys(fieldErrors).length) return { ok: false, error: "Check the highlighted fields.", fieldErrors };
+
+  const taken = db().prepare("SELECT 1 FROM merchant_accounts WHERE email = ?").get(email);
+  if (taken) return { ok: false, error: "An account already exists for that email.", fieldErrors: { email: "An account already exists for that email." } };
+
+  const slug = uniqueSlug(storeName);
+  if (!slug) return { ok: false, error: "Could not find a free shop address. Try a different name.", fieldErrors: { storeName: "Try a different shop name." } };
+
+  const fee = licenceFeeCents();
+
+  try {
+    const created = db().transaction(() => {
+      const storeInfo = db()
+        .prepare("INSERT INTO stores (slug, name, status) VALUES (?, ?, 'pending_licence')")
+        .run(slug, storeName);
+      const storeId = Number(storeInfo.lastInsertRowid);
+      const merchantInfo = db()
+        .prepare("INSERT INTO merchant_accounts (email, name, password_hash, store_id) VALUES (?, ?, ?, ?)")
+        .run(email, name, hashPassword(password), storeId);
+      const merchantId = Number(merchantInfo.lastInsertRowid);
+      db().prepare("INSERT INTO store_licences (store_id, fee_cents, status) VALUES (?, ?, 'unpaid')").run(storeId, fee);
+      db().prepare("INSERT INTO events (type, message, meta) VALUES ('merchant', ?, ?)").run(
+        `Merchant signed up: ${storeName}`,
+        JSON.stringify({ storeId, merchantId }),
+      );
+      return { storeId, merchantId };
+    })();
+
+    const token = issueSession(created.merchantId);
+    const store = getStoreById(created.storeId)!;
+    return {
+      ok: true,
+      value: {
+        token,
+        merchant: { id: created.merchantId, email, name, storeId: created.storeId },
+        store: toMerchantStore(store),
+        licence: { status: "unpaid", feeCents: fee, reference: "", paidAt: null },
+      },
+    };
+  } catch (error) {
+    console.error("Merchant signup failed", error);
+    return { ok: false, error: "We couldn't create your shop. Please try again." };
+  }
+}
+
+export function loginMerchant(email: string, password: string): Result<{ token: string; store: MerchantStore }> {
+  const key = email.trim().toLowerCase();
+  if (!key || !password) return { ok: false, error: "Email and password are required." };
+  if (throttled(`merchant:${key}`)) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
+
+  const row = db()
+    .prepare("SELECT id, password_hash, store_id FROM merchant_accounts WHERE email = ?")
+    .get(key) as Row | undefined;
+
+  const valid = row ? verifyPassword(password, s(row.password_hash)) : false;
+  if (!row || !valid) {
+    recordFailure(`merchant:${key}`);
+    return { ok: false, error: "Those credentials don't match a merchant account." };
+  }
+
+  attempts.delete(`merchant:${key}`);
+  const store = getStoreById(n(row.store_id));
+  if (!store) return { ok: false, error: "Your shop is missing. Contact support." };
+  return { ok: true, value: { token: issueSession(n(row.id)), store: toMerchantStore(store) } };
+}
+
+/* --------------------------------- licence --------------------------------- */
+
+function mapLicence(row: Row | undefined, feeFallback: number): Licence {
+  if (!row) return { status: "unpaid", feeCents: feeFallback, reference: "", paidAt: null };
+  return {
+    status: s(row.status) === "paid" ? "paid" : "unpaid",
+    feeCents: n(row.fee_cents) || feeFallback,
+    reference: s(row.reference),
+    paidAt: row.paid_at == null ? null : s(row.paid_at),
+  };
+}
+
+export function getLicence(storeId: number): Licence {
+  const row = db().prepare("SELECT * FROM store_licences WHERE store_id = ?").get(storeId) as Row | undefined;
+  return mapLicence(row, licenceFeeCents());
+}
+
+/**
+ * Pay the one-off licence fee and open the shop. Idempotent: a second call returns the
+ * original receipt instead of charging again. Payment capture is recorded here the same
+ * way checkout records payment — no card processor is called in this deployment.
+ */
+export function payLicence(merchant: Merchant): Result<Licence> {
+  const current = db().prepare("SELECT * FROM store_licences WHERE store_id = ?").get(merchant.storeId) as Row | undefined;
+  if (current && s(current.status) === "paid") return { ok: true, value: mapLicence(current, licenceFeeCents()) };
+
+  try {
+    const licence = db().transaction(() => {
+      const reference = `ML-${String(merchant.storeId).padStart(4, "0")}-${randomToken(6).toUpperCase()}`;
+      if (current) {
+        db().prepare(
+          "UPDATE store_licences SET status = 'paid', reference = ?, paid_at = datetime('now'), updated_at = datetime('now') WHERE store_id = ?",
+        ).run(reference, merchant.storeId);
+      } else {
+        db().prepare(
+          "INSERT INTO store_licences (store_id, fee_cents, status, reference, paid_at) VALUES (?, ?, 'paid', ?, datetime('now'))",
+        ).run(merchant.storeId, licenceFeeCents(), reference);
+      }
+      db().prepare("UPDATE stores SET status = 'active', updated_at = datetime('now') WHERE id = ?").run(merchant.storeId);
+      db().prepare("INSERT INTO events (type, message, meta) VALUES ('licence', ?, ?)").run(
+        `Licence paid for store ${merchant.storeId}`,
+        JSON.stringify({ storeId: merchant.storeId, reference, feeCents: licenceFeeCents() }),
+      );
+      return getLicence(merchant.storeId);
+    })();
+    return { ok: true, value: licence };
+  } catch (error) {
+    console.error("Licence payment failed", error);
+    return { ok: false, error: "We couldn't record the licence payment. Please try again." };
+  }
+}
+
+/* -------------------------------- analytics -------------------------------- */
+
+function analyticsFor(storeId: number): MerchantAnalytics {
+  const totals = db()
+    .prepare(
+      `SELECT COUNT(*) AS orders, COALESCE(SUM(total_cents), 0) AS revenue
+       FROM orders
+       WHERE store_id = ? AND payment_status = 'paid' AND status != 'cancelled'`,
+    )
+    .get(storeId) as Row;
+
+  const units = db()
+    .prepare(
+      `SELECT COALESCE(SUM(oi.qty), 0) AS units
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE o.store_id = ? AND o.payment_status = 'paid' AND o.status != 'cancelled'`,
+    )
+    .get(storeId) as Row;
+
+  const window = db()
+    .prepare(
+      `SELECT COUNT(*) AS orders, COALESCE(SUM(total_cents), 0) AS revenue
+       FROM orders
+       WHERE store_id = ? AND payment_status = 'paid' AND status != 'cancelled'
+         AND created_at >= datetime('now', '-30 days')`,
+    )
+    .get(storeId) as Row;
+
+  const top = db()
+    .prepare(
+      `SELECT oi.product_id AS product_id, oi.title AS title,
+              SUM(oi.qty) AS units, SUM(oi.qty * oi.unit_price_cents) AS revenue
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE o.store_id = ? AND o.payment_status = 'paid' AND o.status != 'cancelled'
+       GROUP BY oi.product_id, oi.title
+       ORDER BY revenue DESC LIMIT 5`,
+    )
+    .all(storeId) as Row[];
+
+  const recent = db()
+    .prepare(
+      `SELECT number, customer_name, total_cents, status, created_at
+       FROM orders WHERE store_id = ?
+       ORDER BY datetime(created_at) DESC, id DESC LIMIT 8`,
+    )
+    .all(storeId) as Row[];
+
+  const dailyRows = db()
+    .prepare(
+      `SELECT date(created_at) AS day, COUNT(*) AS orders, COALESCE(SUM(total_cents), 0) AS revenue
+       FROM orders
+       WHERE store_id = ? AND payment_status = 'paid' AND status != 'cancelled'
+         AND created_at >= datetime('now', '-13 days')
+       GROUP BY date(created_at)`,
+    )
+    .all(storeId) as Row[];
+  const byDay = new Map(dailyRows.map((row) => [s(row.day), row]));
+
+  const daily: MerchantAnalytics["daily"] = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    const date = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    const row = byDay.get(date);
+    daily.push({ day: date, revenueCents: row ? n(row.revenue) : 0, orders: row ? n(row.orders) : 0 });
+  }
+
+  const revenue = n(totals.revenue);
+  const orders = n(totals.orders);
+  return {
+    revenueCents: revenue,
+    orders,
+    units: n(units.units),
+    averageOrderCents: orders > 0 ? Math.round(revenue / orders) : 0,
+    last30RevenueCents: n(window.revenue),
+    last30Orders: n(window.orders),
+    topProducts: top.map((row) => ({
+      productId: row.product_id == null ? null : n(row.product_id),
+      title: s(row.title),
+      units: n(row.units),
+      revenueCents: n(row.revenue),
+    })),
+    recentOrders: recent.map((row) => ({
+      number: s(row.number),
+      customerName: s(row.customer_name),
+      totalCents: n(row.total_cents),
+      status: s(row.status),
+      createdAt: s(row.created_at),
+    })),
+    daily,
+  };
+}
+
+/* -------------------------------- catalogue -------------------------------- */
+
+function catalogueFor(storeId: number): CatalogueItem[] {
+  const rows = db()
+    .prepare(
+      `SELECT p.id, p.slug, p.title, p.category, p.price_cents,
+              sl.id AS listing_id, sl.price_cents AS listing_price, sl.visible AS listing_visible
+       FROM products p
+       LEFT JOIN store_listings sl ON sl.product_id = p.id AND sl.store_id = ?
+       WHERE p.status = 'active'
+       ORDER BY p.title ASC LIMIT 200`,
+    )
+    .all(storeId) as Row[];
+  return rows.map((row) => ({
+    id: n(row.id),
+    slug: s(row.slug),
+    title: s(row.title),
+    category: s(row.category),
+    masterPriceCents: n(row.price_cents),
+    listing:
+      row.listing_id == null
+        ? null
+        : { id: n(row.listing_id), priceCents: n(row.listing_price), visible: n(row.listing_visible) === 1 },
+  }));
+}
+
+function listingsFor(storeId: number): DashboardListing[] {
+  const rows = db()
+    .prepare(
+      `SELECT sl.id, sl.product_id, sl.price_cents, sl.visible, p.title, p.price_cents AS master_price
+       FROM store_listings sl JOIN products p ON p.id = sl.product_id
+       WHERE sl.store_id = ? ORDER BY sl.id`,
+    )
+    .all(storeId) as Row[];
+  return rows.map((row) => ({
+    id: n(row.id),
+    productId: n(row.product_id),
+    title: s(row.title),
+    priceCents: n(row.price_cents),
+    masterPriceCents: n(row.master_price),
+    visible: n(row.visible) === 1,
+  }));
+}
+
+/* ---------------------------------- panel ---------------------------------- */
+
+function toMerchantStore(store: Store): MerchantStore {
+  return {
+    id: store.id,
+    slug: store.slug,
+    name: store.name,
+    tagline: store.tagline,
+    status: store.status,
+    currency: store.currency,
+  };
+}
+
+/** Everything the merchant's own workshop renders, scoped to the token's store alone. */
+export function merchantDashboard(merchant: Merchant): MerchantDashboard {
+  const store = getStoreById(merchant.storeId);
+  if (!store || store.isMaster) throw new Error("A merchant account must own a merchant storefront.");
+  return {
+    merchant: { email: merchant.email, name: merchant.name },
+    store: toMerchantStore(store),
+    licence: getLicence(store.id),
+    analytics: analyticsFor(store.id),
+    listings: listingsFor(store.id),
+    catalogue: catalogueFor(store.id),
+  };
+}
+
+/* --------------------------------- selling --------------------------------- */
+
+/** Adding a listing is selling, so an unpaid licence blocks it at the source. */
+export function addMerchantListing(merchant: Merchant, input: { productId: number; priceCents: number }): Result<{ id: number }> {
+  const store = getStoreById(merchant.storeId);
+  if (!store || store.isMaster) return { ok: false, error: "This account cannot sell from that store." };
+  if (getLicence(store.id).status !== "paid") return { ok: false, error: "Pay the one-off licence fee before you start selling." };
+  if (!Number.isInteger(input.productId) || input.productId <= 0) return { ok: false, error: "Pick a product from the catalogue." };
+  if (!Number.isSafeInteger(input.priceCents) || input.priceCents <= 0) return { ok: false, error: "Enter a price above zero." };
+  const result = createListing({ storeId: store.id, productId: input.productId, price: input.priceCents });
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, value: { id: result.id } };
+}
+
+/** A merchant may only ever change a listing their own store owns. */
+export function updateMerchantListing(
+  merchant: Merchant,
+  listingId: number,
+  patch: { priceCents?: number; visible?: boolean },
+): Result<{ id: number }> {
+  const row = db()
+    .prepare("SELECT id, store_id FROM store_listings WHERE id = ?")
+    .get(listingId) as Row | undefined;
+  if (!row || n(row.store_id) !== merchant.storeId) return { ok: false, error: "That listing is not in your shop." };
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  if (patch.priceCents !== undefined) {
+    if (!Number.isSafeInteger(patch.priceCents) || patch.priceCents <= 0) return { ok: false, error: "Enter a price above zero." };
+    sets.push("price_cents = ?");
+    params.push(patch.priceCents);
+  }
+  if (patch.visible !== undefined) {
+    sets.push("visible = ?");
+    params.push(patch.visible ? 1 : 0);
+  }
+  if (!sets.length) return { ok: false, error: "Nothing to update." };
+  sets.push("updated_at = datetime('now')");
+  params.push(listingId);
+  db().prepare(`UPDATE store_listings SET ${sets.join(", ")} WHERE id = ?`).run(...params);
+  return { ok: true, value: { id: listingId } };
+}

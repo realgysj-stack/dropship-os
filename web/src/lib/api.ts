@@ -6,9 +6,14 @@ import type {
   CheckoutSuccess,
   ErrorPayload,
   OrderResponse,
+  MerchantDashboard,
+  MerchantLicence,
+  MerchantSessionResult,
+  MerchantSignupResult,
   Policy,
   ProductDetail,
   ProductListResponse,
+  PublicStore,
 } from "./types";
 
 /** Build-time API host (see vite.config.ts). Falls back to the production backend. */
@@ -77,14 +82,16 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   cartToken?: string;
+  authToken?: string;
   signal?: AbortSignal;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, cartToken, signal } = options;
+  const { method = "GET", body, cartToken, authToken, signal } = options;
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (cartToken) headers["X-Cart-Token"] = cartToken;
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
   const storeSlug = currentStoreSlug();
   if (storeSlug) headers["X-Store-Slug"] = storeSlug;
 
@@ -283,4 +290,88 @@ export async function askAssistant(message: string, options: AskAssistantOptions
     body,
     signal: options.signal,
   });
+}
+
+/* ------------------------------------------------------- merchant workshop */
+
+export const MERCHANT_TOKEN_KEY = "dos_merchant_token";
+
+let merchantTokenCache: string | null = null;
+
+/** The merchant bearer token, kept in localStorage so the workshop survives a reload. */
+export function getMerchantToken(): string | null {
+  if (merchantTokenCache) return merchantTokenCache;
+  try {
+    const stored = window.localStorage.getItem(MERCHANT_TOKEN_KEY);
+    if (stored) merchantTokenCache = stored;
+    return stored;
+  } catch {
+    return merchantTokenCache;
+  }
+}
+
+export function setMerchantToken(token: string): void {
+  merchantTokenCache = token;
+  try {
+    window.localStorage.setItem(MERCHANT_TOKEN_KEY, token);
+  } catch {
+    // Private mode: the in-memory token still works for this visit.
+  }
+}
+
+export function clearMerchantToken(): void {
+  merchantTokenCache = null;
+  try {
+    window.localStorage.removeItem(MERCHANT_TOKEN_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+export type MerchantSignupInput = { storeName: string; email: string; password: string };
+
+export function signupMerchant(input: MerchantSignupInput): Promise<MerchantSignupResult> {
+  return request<MerchantSignupResult>("/api/merchants", { method: "POST", body: input });
+}
+
+export function merchantLogin(email: string, password: string): Promise<MerchantSessionResult> {
+  return request<MerchantSessionResult>("/api/merchants/session", { method: "POST", body: { email, password } });
+}
+
+export function merchantLogout(token: string): Promise<void> {
+  return request<void>("/api/merchants/session", { method: "DELETE", authToken: token });
+}
+
+export function getMerchantDashboard(token: string, signal?: AbortSignal): Promise<MerchantDashboard> {
+  return request<MerchantDashboard>("/api/merchants/me", { authToken: token, signal });
+}
+
+export function payMerchantLicence(token: string): Promise<{ licence: MerchantLicence }> {
+  return request<{ licence: MerchantLicence }>("/api/merchants/licence", { method: "POST", authToken: token });
+}
+
+export function addMerchantListing(token: string, productId: number, priceCents: number): Promise<{ listing: { id: number } }> {
+  return request<{ listing: { id: number } }>("/api/merchants/catalogue", {
+    method: "POST",
+    body: { productId, priceCents },
+    authToken: token,
+  });
+}
+
+export function updateMerchantListing(
+  token: string,
+  listingId: number,
+  patch: { priceCents?: number; visible?: boolean },
+): Promise<{ listing: { id: number } }> {
+  return request<{ listing: { id: number } }>(`/api/merchants/listings/${listingId}`, {
+    method: "PATCH",
+    body: patch,
+    authToken: token,
+  });
+}
+
+/** Public identity of a shop, used by the post-purchase welcome page. */
+export async function getStoreProfile(slug: string, signal?: AbortSignal): Promise<PublicStore> {
+  const data = await request<{ store: PublicStore }>(`/api/stores/${encodeURIComponent(slug)}`, { signal });
+  return data.store;
 }

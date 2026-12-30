@@ -17,7 +17,8 @@ Base URL is injected at build time as `VITE_API_BASE_URL`
   and sends it as the `X-Cart-Token` header on cart/checkout calls. No cookies, because the
   frontend and API are on different sites.
 - CORS: `Access-Control-Allow-Origin: https://realgysj-stack.github.io`,
-  allowed headers `Content-Type, X-Cart-Token`, methods `GET, POST, PATCH, DELETE, OPTIONS`.
+  allowed headers `Content-Type, Authorization, X-Cart-Token, X-Store-Slug`,
+  methods `GET, POST, PATCH, DELETE, OPTIONS`.
   Preflight `OPTIONS` returns 204.
 - Errors: non-2xx with `{ "error": "human readable message", "fieldErrors"?: { field: message } }`.
 - Validation happens server-side; the client never sends prices.
@@ -150,7 +151,7 @@ bounds total spend regardless.
 
 Each response carries an `X-Request-Id` header. CORS allows the storefront origin
 (`STOREFRONT_ORIGIN`, falling back to `https://realgysj-stack.github.io`), methods `POST, OPTIONS`,
-headers `Content-Type, X-Cart-Token, X-Store-Slug`; `OPTIONS` returns 204.
+headers `Content-Type, Authorization, X-Cart-Token, X-Store-Slug`; `OPTIONS` returns 204.
 
 #### Model configuration
 
@@ -159,6 +160,36 @@ or from the environment: `OPENAI_API_KEY` enables it, `OPENAI_BASE_URL` sets an
 OpenAI-compatible endpoint (default `https://api.openai.com/v1`), and `ASSISTANT_MODEL` selects the
 model (default `gpt-4o-mini`). Any OpenAI-compatible endpoint works, including a local or
 self-hosted model. When no API key is present the assistant runs on the deterministic engine alone.
+
+## Merchants (self-serve shops)
+
+Merchant calls are authenticated with `Authorization: Bearer <token>`, never with the staff cookie.
+A token is bound to exactly one store; no endpoint accepts a store id from the client, so a merchant
+can only ever read and write their own shop.
+
+### `POST /api/merchants` `{ storeName, email, password }`
+Creates a merchant account, a storefront with a generated slug and an unpaid licence in one
+transaction. Returns `201 { token, merchant, store, licence }`. The shop status is `pending_licence`
+and it is not publicly readable until the licence is paid. `422` carries `fieldErrors`.
+
+### `POST /api/merchants/session` `{ email, password }`
+`{ token, store }`. Throttled per email. `DELETE` with the bearer token revokes it and returns 204.
+
+### `GET /api/merchants/me`
+`{ merchant, store, licence, analytics, listings, catalogue }` for the token's own shop only.
+`analytics` is revenue, orders, units, average order, last-30-day figures, top products, recent
+orders and a fourteen-day daily series. `401` without a valid merchant token — a staff session is
+not accepted, which is what keeps merchant analytics out of the console.
+
+### `POST /api/merchants/licence`
+Records the one-off licence payment, activates the store and returns `{ licence }`. The fee is fixed
+server-side (`MERCHANT_LICENCE_FEE_CENTS`, default 2900). Idempotent: a repeat call returns the
+original receipt rather than charging twice. No card processor is called in this deployment.
+
+### `POST /api/merchants/catalogue` `{ productId, priceCents }`
+Adds a catalogue product to the merchant's shop as a listing at their price. Refused with `400`
+while the licence is unpaid. `PATCH /api/merchants/listings/[id]` `{ priceCents?, visible? }`
+changes a listing only when the token's store owns it; another store's listing is a `404`.
 
 ## Health
 `GET /api/health` → `{ status: "ok", database: "ok" }` (already implemented).

@@ -1057,7 +1057,7 @@ describe("L. merchant hosting", () => {
     const model = scripted([
       { toolCalls: [{ id: "c1", name: "get_merchant_info", arguments: { topic: "open_shop" } }] },
       {
-        text: "You can't open a shop here yourself, since there's no sign-up flow and storefronts are created only by staff. Tell support what you sell at support@elbertostore.com and a person will reply.",
+        text: "You can open a shop yourself from the Open a shop page: name it, add an email and password, then pay the one-off licence. The shop goes live as soon as that is paid.",
       },
     ]);
 
@@ -1069,11 +1069,11 @@ describe("L. merchant hosting", () => {
       }),
     );
 
-    // Honest about the capability, with a real next step and no invented flow.
-    expect(result.reply.reply.toLowerCase()).toContain("can't open a shop");
-    expect(result.reply.reply).toContain("support@elbertostore.com");
+    // Honest about the capability: self-serve signup is real, and no fee figure was invented.
+    expect(result.reply.reply.toLowerCase()).toContain("open a shop");
+    expect(result.reply.reply.toLowerCase()).toContain("licence");
+    expect(result.reply.reply).not.toMatch(/\$\s?\d/);
     expect(result.reply.reply.toLowerCase()).not.toContain("nothing in our catalogue");
-    expect(result.reply.reply).not.toMatch(/sign up (here|now)|create your own (shop|store)/i);
     expect(result.reply.products).toEqual([]);
   });
 

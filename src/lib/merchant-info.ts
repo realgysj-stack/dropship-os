@@ -4,11 +4,14 @@ import { getSettings } from "@/lib/queries";
  * Honest merchant-hosting facts for the assistant's merchant intent and its
  * get_merchant_info tool.
  *
- * Every statement here is grounded in what this codebase actually does today:
- * there is no signup, no merchant role, no self-serve store creation, no merchant
- * ownership write, no payouts, no merchant fees and no payment capture. Stores are
- * created by staff in the admin console, and a store sells the central catalogue
- * through listings with per-store prices and visibility.
+ * Every statement here is grounded in what this codebase actually does today: anyone can
+ * open a shop from the storefront's Open a shop page, no staff approval is required, the
+ * shop stays closed until its one-off licence fee is paid, and the merchant then manages
+ * their own listings and reads their own private workshop analytics. There are still no
+ * payouts and no card processor: payment is recorded, not captured.
+ *
+ * No monetary figure is stated here on purpose — the licence fee is configuration and the
+ * Open a shop page is the only place allowed to quote it.
  *
  * When a capability ships, change this module; the prompt and the tool stay the same.
  */
@@ -41,71 +44,71 @@ export function getMerchantAnswer(topic: string): MerchantAnswer | null {
       return {
         topic: "open_shop",
         summary:
-          "You cannot open a shop here yourself. There is no sign-up flow and no merchant account, and storefronts are created only by staff inside the admin console.",
+          "You can open a shop yourself — no admin approval and no staff involvement. You name the shop, add an email and a password, then pay the one-off licence on the Open a shop page of the storefront.",
         details: [
-          "A storefront is a store row with a name, a slug and a tagline. Staff create it in the admin console at /admin/stores, which requires an owner or admin login.",
-          "A merchant store does not hold its own products, stock or database. It sells from the one central catalogue, and the master store owns that catalogue, stock and fulfilment.",
-          "Store ownership is not recorded yet: the stores table has an owner_user_id column, but nothing in the product writes it when a store is created, so there is no merchant login tied to a store.",
-          "Because there is no sign-up, the product also has no application form, no onboarding checklist for merchants and no way for a non-staff account to request a storefront from inside the app.",
+          "The shop is created the moment you sign up, but it starts closed: it cannot sell or appear publicly until the licence fee is paid.",
+          "Paying the licence opens the shop immediately and unlocks your private workshop, where you set your own prices and read your own sales.",
+          "Nobody at Elberto creates shops any more and nobody can read a merchant's workshop, so the account you make is the only way in.",
+          "The shop address is made from the shop name, so there is no separate address to choose or configure during sign-up.",
         ],
-        available: false,
-        nextStep: supportStep("Tell support what you sell and that you would like a storefront; staff can create one for you and explain what happens next."),
+        available: true,
+        nextStep: supportStep("Open the Open a shop page in the storefront to start; if anything blocks you, ask support."),
       };
     case "fees":
       return {
         topic: "fees",
         summary:
-          "There is no merchant fee schedule in this product. Nothing here calculates, displays or bills a merchant fee, because merchant billing does not exist.",
+          "Opening a shop costs a one-off licence fee, and the exact amount is shown on the Open a shop page before you pay. There is no monthly subscription and no commission is defined.",
         details: [
-          "No fee rate, subscription price or commission percentage is defined anywhere in the code, so any figure quoted to you would be invented.",
-          "Checkout writes an order with its own totals and does not split revenue between the platform and a store, so there is no commission line to read.",
-          "There are no merchant invoices, statements or billing records, and the admin console has no merchant billing screen.",
-          "Because there is no fee model in place, fees cannot be quoted from the product. Ask support for the commercial terms that apply to you before you rely on any number.",
+          "The fee is charged once per shop and recorded against that shop; paying it is what activates the storefront.",
+          "The licence page shows the current amount before any payment, so nothing is charged without the figure being visible first.",
+          "There are no recurring bills, no invoices and no commission deducted from orders in this product.",
+          "Because the amount is part of the store's configuration, the Open a shop page is the only place that should be trusted to quote it.",
         ],
-        available: false,
-        nextStep: supportStep("Ask support for the current commercial terms in writing."),
+        available: true,
+        nextStep: supportStep("Check the Open a shop page for the current licence amount, and ask support if any part of it is unclear."),
       };
     case "listings":
       return {
         topic: "listings",
         summary:
-          "Listings exist: a listing offers one catalogue product in one store at that store's own price, and it can be hidden or published. Only staff can create or change listings, so you cannot add your own.",
+          "Once your licence is paid you manage your own listings: each one offers a catalogue product in your shop at your own price, and you can hide or publish it yourself.",
         details: [
-          "A listing is a reference to a catalogue product, not a copy. It stores the store, the product, the store's price and whether it is visible.",
-          "A store sells only products it has a visible listing for, at the listing's price. The cart and checkout re-check the listing so a product pulled from a store cannot be ordered.",
-          "Listings are managed in the admin console at /admin/stores, where staff distribute a catalogue product into a store at a price and hide or publish each listing.",
-          "Only products already in the central catalogue can be listed. There is no way to add your own product, your own stock or your own supplier to a store.",
+          "A listing is a reference to a catalogue product, not a copy. It stores your shop, the product, your price and whether it is visible.",
+          "Your shop sells only products it has a visible listing for, at your price. The cart and checkout re-check the listing, so a product you hide cannot be ordered.",
+          "You add listings from your workshop, which shows the catalogue and your price for each piece; no staff member has to do it for you.",
+          "Only products already in the central catalogue can be listed. There is no way to add your own product, stock or supplier.",
         ],
         available: true,
-        nextStep: supportStep("Send support the products you want listed and the price you want for each one; staff can add them to your store."),
+        nextStep: supportStep("Open your workshop to add or reprice a listing; ask support if a product you want is missing from the catalogue."),
       };
     case "payouts":
       return {
         topic: "payouts",
         summary:
-          "There are no payouts in this product. No payout schedule, balance or transfer record exists, and no money moves to a store.",
+          "There are no payouts in this product. No payout schedule, balance or transfer record exists, and no money moves to a shop.",
         details: [
           "Checkout records an order and marks it paid, but no payment provider is called and no card is charged in this codebase, so there is no captured money to pay out.",
           "There is no payout table, no merchant balance, no transfer history and no payout settings screen.",
-          "Orders carry a store reference so a sale can be attributed to a store, but attribution is reporting only and does not move funds.",
+          "Orders carry a store reference so a sale can be attributed to a shop, but attribution is reporting only and does not move funds.",
           "Because nothing is captured and nothing is paid out, no payout timing can be promised. Ask support how settlement would work for you.",
         ],
         available: false,
-        nextStep: supportStep("Ask support how settlement and payment would work for a store like yours."),
+        nextStep: supportStep("Ask support how settlement and payment would work for a shop like yours."),
       };
     case "requirements":
       return {
         topic: "requirements",
         summary:
-          "There are no published requirements for hosting a shop, because merchants cannot sign up yet. What exists today is staff-created stores selling the central catalogue.",
+          "Opening a shop needs a shop name, a valid email address, a password and the one-off licence payment. There are no documents and no approval step.",
         details: [
-          "A store needs a name, a slug of lowercase letters, numbers and dashes, and optionally a tagline. Staff enter these in the admin console.",
-          "The catalogue is shared. A store can only sell products that already exist centrally, so a store cannot bring its own products, inventory or supplier.",
-          "A store has no owner login, no per-store theme builder and no per-store settings, so there is nothing for a merchant to configure directly.",
-          "Because there is no merchant application, there are no eligibility rules, documents or approval steps defined in the product to point you to.",
+          "The shop name can be anything readable; the public address is generated from it, so you do not choose a slug.",
+          "Your email is your sign-in and your password must be at least eight characters.",
+          "The catalogue is shared. A shop sells products that already exist centrally, so it cannot bring its own products, inventory or supplier.",
+          "A shop has no owner login beyond your merchant account and no per-shop theme builder, so there is nothing else to configure before opening.",
         ],
-        available: false,
-        nextStep: supportStep("Describe your business to support and ask what they need from you to set up a store."),
+        available: true,
+        nextStep: supportStep("Start on the Open a shop page; if you are unsure whether your shop fits, ask support before paying."),
       };
     default:
       return null;
@@ -117,12 +120,12 @@ export function merchantFactsBlock(): string {
   const support = supportContact();
   const lines = [
     "MERCHANT HOSTING FACTS",
-    "This product does not let a merchant open a shop on their own. There is no sign-up, no merchant account and no self-serve store creation. Only staff with an owner or admin login can create a storefront, in the admin console.",
-    "A store sells from the platform's one central catalogue. The master store owns the catalogue, stock and fulfilment. A merchant store sells catalogue products it has a visible listing for, at the price set on that listing, and a listing can be hidden or published by staff.",
-    "Store ownership is not recorded: stores.owner_user_id exists in the database but nothing writes it, so no merchant login is attached to a store.",
-    "There are no merchant fees. No fee rate, subscription or commission is defined or billed anywhere in the product, so no fee figure may be quoted.",
+    "Anyone can open a shop themselves from the storefront's Open a shop page. No admin approval, invitation or staff action is involved. The sign-up takes a shop name, an email address and a password.",
+    "A new shop starts closed as pending licence. It cannot sell or appear publicly until its one-off licence fee is paid. The exact fee is shown on the Open a shop page before payment; never quote a fee figure of your own.",
+    "Paying the licence activates the shop and unlocks the merchant's private workshop. The workshop shows that merchant's own sales, orders, best sellers and listings, and no Elberto staff member can open it.",
+    "A shop sells from the platform's one central catalogue. The master store owns the catalogue, stock and fulfilment. A merchant lists catalogue products at their own price and can hide or publish each listing; they cannot add their own products or stock.",
     "There are no payouts. Checkout records an order and marks it paid, but no payment provider is called, no card is charged, and there is no payout schedule, merchant balance or transfer record.",
-    `For anything not covered here, including commercial terms and settlement, the honest next step is to email ${support} and speak to a person.`,
+    `For anything not covered here, including settlement and commercial terms, the honest next step is to email ${support} and speak to a person.`,
   ];
   return lines.join("\n");
 }

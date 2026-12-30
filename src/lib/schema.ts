@@ -263,4 +263,38 @@ CREATE TABLE IF NOT EXISTS events (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
+
+-- Self-serve merchants. A merchant account is deliberately not a users row: staff
+-- sessions can never authenticate a merchant, and no console route reads a merchant's
+-- private workspace. One account owns exactly one storefront.
+CREATE TABLE IF NOT EXISTS merchant_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  store_id INTEGER NOT NULL UNIQUE REFERENCES stores(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS merchant_sessions (
+  id TEXT PRIMARY KEY,
+  merchant_id INTEGER NOT NULL REFERENCES merchant_accounts(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_merchant_sessions_merchant ON merchant_sessions(merchant_id);
+
+-- A store may trade only once its one-off licence fee is paid. The row is created at
+-- signup as unpaid; paying flips it and activates the storefront in one transaction.
+CREATE TABLE IF NOT EXISTS store_licences (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_id INTEGER NOT NULL UNIQUE REFERENCES stores(id) ON DELETE CASCADE,
+  fee_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'unpaid',
+  reference TEXT NOT NULL DEFAULT '',
+  paid_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;

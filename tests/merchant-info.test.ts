@@ -14,13 +14,6 @@ const answers = MERCHANT_TOPICS.map((topic) => getMerchantAnswer(topic));
 const allText = (value: { summary: string; details: string[]; nextStep: string }) =>
   [value.summary, ...value.details, value.nextStep].join(" ");
 
-/** Sentences that mention signing up, so negation can be checked per sentence. */
-function signUpSentences(text: string): string[] {
-  return text
-    .split(/(?<=[.!?])\s+/)
-    .filter((sentence) => /sign[\s-]?up|create an account|apply now/i.test(sentence));
-}
-
 describe("merchant info facts", () => {
   it("exports the five topics in a stable order", () => {
     expect(MERCHANT_TOPICS).toEqual(["open_shop", "fees", "listings", "payouts", "requirements"]);
@@ -39,23 +32,23 @@ describe("merchant info facts", () => {
     }
   });
 
-  it("open_shop says self-serve onboarding is unavailable and offers a real next step", () => {
+  it("open_shop says self-serve onboarding is available and offers a real next step", () => {
     const answer = getMerchantAnswer("open_shop");
-    expect(answer?.available).toBe(false);
-    expect(answer?.summary).toMatch(/cannot open a shop/i);
-    expect(answer?.summary).toMatch(/no sign-up flow/i);
-    expect(answer?.summary).toMatch(/staff/i);
+    expect(answer?.available).toBe(true);
+    expect(answer?.summary).toMatch(/open a shop yourself/i);
+    expect(answer?.summary).toMatch(/licence/i);
+    expect(answer?.summary).toMatch(/no admin approval/i);
     expect(answer?.nextStep).toContain(getSettings().supportEmail);
   });
 
   it("fees invents no fee amount or rate", () => {
     const answer = getMerchantAnswer("fees");
-    expect(answer?.available).toBe(false);
+    expect(answer?.available).toBe(true);
     const text = allText(answer!);
     expect(text).not.toMatch(/\$\s?\d/);
     expect(text).not.toMatch(/\b\d+(\.\d+)?\s?%/);
     expect(text).not.toMatch(/\b(per month|per sale|commission of|flat fee of)\b/i);
-    expect(answer?.summary).toMatch(/no merchant fee schedule/i);
+    expect(answer?.summary).toMatch(/one-off licence/i);
   });
 
   it("payouts invents no payout schedule", () => {
@@ -68,18 +61,19 @@ describe("merchant info facts", () => {
     expect(answer?.summary).toMatch(/no payout schedule/i);
   });
 
-  it("listings describes what exists and that only staff manage listings", () => {
+  it("listings says merchants manage their own listings", () => {
     const answer = getMerchantAnswer("listings");
     expect(answer?.available).toBe(true);
-    expect(answer?.summary).toMatch(/only staff/i);
+    expect(answer?.summary).toMatch(/manage your own listings/i);
     expect(allText(answer!)).toMatch(/hide or publish/i);
     expect(answer?.nextStep).toContain(getSettings().supportEmail);
   });
 
-  it("requirements states there are no published requirements because signup does not exist", () => {
+  it("requirements lists the real, minimal signup requirements", () => {
     const answer = getMerchantAnswer("requirements");
-    expect(answer?.available).toBe(false);
-    expect(answer?.summary).toMatch(/no published requirements/i);
+    expect(answer?.available).toBe(true);
+    expect(answer?.summary).toMatch(/shop name/i);
+    expect(answer?.summary).toMatch(/licence/i);
     expect(allText(answer!)).toMatch(/cannot bring its own products/i);
   });
 
@@ -90,14 +84,17 @@ describe("merchant info facts", () => {
     expect(getMerchantAnswer("constructor")).toBeNull();
   });
 
-  it("never promises a signup or self-serve flow, only negates it", () => {
+  it("describes self-serve signup without inventing a fee, a rate or a promise", () => {
     for (const answer of answers) {
-      for (const sentence of signUpSentences(allText(answer!))) {
-        expect(sentence).toMatch(/\b(no|not|cannot|never|does not|isn't|is not)\b/i);
-      }
-      expect(allText(answer!)).not.toMatch(/you can (sign up|create an account|apply)/i);
-      expect(allText(answer!)).not.toMatch(/easy|seamless|get started today|risk-free/i);
+      const text = allText(answer!);
+      expect(text).not.toMatch(/\$\s?\d/);
+      expect(text).not.toMatch(/\b\d+(\.\d+)?\s?%/);
+      expect(text).not.toMatch(/\b(per month|per sale|commission of|flat fee of)\b/i);
+      expect(text).not.toMatch(/\bwithin\s+\d+\s+(business\s+)?days\b/i);
+      expect(text).not.toMatch(/easy|seamless|get started today|risk-free/i);
     }
+    expect(getMerchantAnswer("open_shop")!.summary).toMatch(/open a shop yourself/i);
+    expect(getMerchantAnswer("fees")!.summary).toMatch(/exact amount is shown/i);
   });
 
   it("every next step is a real, currently possible action naming the support address", () => {
@@ -123,8 +120,8 @@ describe("merchant info facts", () => {
 
   it("merchantFactsBlock is plain text with the honest availability statement", () => {
     const block = merchantFactsBlock();
-    expect(block).toMatch(/does not let a merchant open a shop on their own/i);
-    expect(block).toMatch(/no sign-up/i);
+    expect(block).toMatch(/anyone can open a shop themselves/i);
+    expect(block).toMatch(/no admin approval/i);
     expect(block).toContain(getSettings().supportEmail);
     // No markdown: headings, emphasis, bullets, links, code fences.
     expect(block).not.toMatch(/^#{1,6}\s/m);

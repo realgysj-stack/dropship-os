@@ -159,3 +159,80 @@ export type ErrorPayload = {
   error?: string;
   fieldErrors?: Record<string, string>;
 };
+
+/* --------------------------------------------------------- merchant workshop */
+
+export type PublicStore = {
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  themeColor: string;
+  currency: string;
+  isMaster: boolean;
+  code: string;
+};
+
+export type MerchantLicence = {
+  status: "unpaid" | "paid";
+  feeCents: number;
+  reference: string;
+  paidAt: string | null;
+};
+
+export type MerchantStore = {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string;
+  status: string;
+  currency: string;
+};
+
+export type MerchantListing = {
+  id: number;
+  productId: number;
+  title: string;
+  priceCents: number;
+  masterPriceCents: number;
+  visible: boolean;
+};
+
+export type MerchantCatalogueItem = {
+  id: number;
+  slug: string;
+  title: string;
+  category: string;
+  masterPriceCents: number;
+  listing: { id: number; priceCents: number; visible: boolean } | null;
+};
+
+export type MerchantAnalytics = {
+  revenueCents: number;
+  orders: number;
+  units: number;
+  averageOrderCents: number;
+  last30RevenueCents: number;
+  last30Orders: number;
+  topProducts: { productId: number | null; title: string; units: number; revenueCents: number }[];
+  recentOrders: { number: string; customerName: string; totalCents: number; status: string; createdAt: string }[];
+  daily: { day: string; revenueCents: number; orders: number }[];
+};
+
+export type MerchantDashboard = {
+  merchant: { email: string; name: string };
+  store: MerchantStore;
+  licence: MerchantLicence;
+  analytics: MerchantAnalytics;
+  listings: MerchantListing[];
+  catalogue: MerchantCatalogueItem[];
+};
+
+export type MerchantSignupResult = {
+  token: string;
+  merchant: { id: number; email: string; name: string; storeId: number };
+  store: MerchantStore;
+  licence: MerchantLicence;
+};
+
+export type MerchantSessionResult = { token: string; store: MerchantStore };

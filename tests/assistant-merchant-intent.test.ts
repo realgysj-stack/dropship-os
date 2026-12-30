@@ -68,10 +68,11 @@ describe("merchant answers are honest", () => {
     }
   });
 
-  it("states that self-serve onboarding is unavailable and gives the real next step", () => {
+  it("states that self-serve onboarding is available and gives the real next step", () => {
     for (const message of MERCHANT_PHRASINGS) {
       const result = answerAssistant({ message });
-      expect(result.reply).toMatch(/no sign-?up|isn't available|not available|cannot open a shop/i);
+      // Opening a shop is self-serve now: the reply points at the storefront, not at staff.
+      expect(result.reply).toMatch(/open a shop|licence/i);
       // The next step is the support handoff from src/lib/merchant-info.ts, contact included.
       expect(result.reply).toContain(supportEmail);
       expect(result.reply).toMatch(/email/i);
@@ -92,11 +93,11 @@ describe("merchant answers are honest", () => {
   });
 
   it("picks the topic the phrasing is actually asking about", () => {
-    expect(answerAssistant({ message: "how do I open a shop" }).reply).toMatch(/cannot open a shop/i);
-    expect(answerAssistant({ message: "is this free for sellers" }).reply).toMatch(/no merchant fee schedule/i);
+    expect(answerAssistant({ message: "how do I open a shop" }).reply).toMatch(/open a shop/i);
+    expect(answerAssistant({ message: "is this free for sellers" }).reply).toMatch(/one-off licence/i);
     expect(answerAssistant({ message: "do you pay merchants" }).reply).toMatch(/no payouts/i);
     expect(answerAssistant({ message: "can I add my products" }).reply).toMatch(/listing/i);
-    expect(answerAssistant({ message: "I'm not an admin, can I still sell" }).reply).toMatch(/no published requirements/i);
+    expect(answerAssistant({ message: "I'm not an admin, can I still sell" }).reply).toMatch(/licence/i);
   });
 
   it("quotes the module rather than a second copy of the facts", () => {

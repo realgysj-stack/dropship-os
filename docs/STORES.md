@@ -46,16 +46,38 @@ The store is always resolved on the server from the request header or query, nev
 from a request body, so a client cannot attribute an order to a store it was not
 buying from.
 
+## Self-serve shops
+
+Anyone can open a shop from the storefront's **Open a shop** page (`/sell`). No staff
+approval is involved. Sign-up takes a shop name, an email and a password; the slug is
+generated from the name. The shop is written with status `pending_licence` and a matching
+`store_licences` row, and it is neither publicly readable nor able to sell until the
+one-off licence fee is paid.
+
+Paying the licence (`POST /api/merchants/licence`) flips the licence to `paid`, activates
+the store and unlocks the merchant's private workshop. The fee is configuration
+(`MERCHANT_LICENCE_FEE_CENTS`), recorded the same way checkout records payment: no card
+processor is called in this deployment.
+
+A merchant account is a `merchant_accounts` row, deliberately separate from `users`, with
+its own bearer sessions in `merchant_sessions`. Every merchant request derives the store
+from that token, so a merchant can only read and write their own shop. There is no admin
+route that exposes merchant analytics, and a staff cookie never authenticates a merchant —
+which is what keeps each workshop private.
+
+After paying, the merchant lands on a welcome page, then works from `/merchant`: own
+revenue, orders, best sellers, a fourteen-day chart, and their own listings with price and
+visibility controls. Adding a listing is selling, so it is refused while the licence is
+unpaid.
+
 ## Admin
 
-`/admin/stores` lists every store, shows each store's listings against the catalogue
-price, and lets the operator distribute a catalogue product into a store at a price,
-hide or publish a listing, and create a storefront.
+`/admin/stores` lists every store and shows each store's listings against the catalogue
+price, and lets staff distribute a catalogue product into a store at a price and hide or
+publish a listing. Shops themselves are created by merchants, not staff.
 
 ## What this does not include yet
 
-Merchant self-serve signup and per-merchant login, per-store themes and page builders,
-real payment capture, per-merchant payouts, and per-store discounts or settings. Those
-are separate programmes; the data model above is what they build on. Stores exist only
-because staff create them in the admin console, and no money moves to a store: checkout
-records an order and marks it paid without calling a payment provider.
+Per-store themes and page builders, real payment capture, per-merchant payouts, and
+per-store discounts or settings. Checkout records an order and marks it paid without
+calling a payment provider, and the licence payment is recorded rather than charged.

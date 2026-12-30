@@ -1497,7 +1497,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   });
 
   // Merchant hosting, answered from the same facts module the assistant's merchant tool reads,
-  // so the reply can never promise a signup flow, fee, payout or timeline the product lacks.
+  // so the reply can never promise a fee figure, payout or timeline the product lacks.
   // Placed before the storefront checks: whether a shop can be created here does not depend on
   // which storefront the question was typed on.
   if (intent === "merchant") {
@@ -1510,7 +1510,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
         [
           facts.summary,
           ...details,
-          "Self-serve onboarding isn't available, so I can't send you a sign-up link.",
+          "You can start on the Open a shop page in the storefront.",
           facts.nextStep,
         ].join(" "),
         suggestionsFor("Can I add my products?", "Do you pay merchants?", "Email support"),

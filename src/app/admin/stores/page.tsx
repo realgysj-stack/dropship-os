@@ -5,7 +5,7 @@ import { listAllListings, listStores, storeCode, productCode } from "@/lib/store
 import { money } from "@/lib/format";
 import { resolveStorefrontUrl } from "@/lib/storefront-redirect";
 import { toggleListingAction } from "@/app/actions/stores";
-import { ListingForm, StoreForm } from "@/components/store-forms";
+import { ListingForm } from "@/components/store-forms";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Stores" };
@@ -121,7 +121,13 @@ export default function StoresPage() {
             stores={merchants.map((s) => ({ id: s.id, name: s.name }))}
             products={catalogue.map((p) => ({ id: p.id, title: p.title }))}
           />
-          <StoreForm />
+          <div className="p-4">
+            <p className="text-[11px] uppercase tracking-[0.2em] text-muted">Self-serve</p>
+            <p className="mt-2 text-[12px] leading-relaxed text-muted">
+              Shops are opened by merchants themselves on the storefront, not here. Each one pays its licence
+              before it can sell, and its workshop analytics stay private to the merchant account.
+            </p>
+          </div>
         </div>
       </div>
     </div>

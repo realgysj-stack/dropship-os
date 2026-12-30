@@ -13,6 +13,9 @@ import { CheckoutPage } from "./pages/Checkout";
 import { OrderPage } from "./pages/Order";
 import { PolicyPage } from "./pages/Policy";
 import { NotFoundPage } from "./pages/NotFound";
+import { SellPage } from "./pages/Sell";
+import { WelcomePage } from "./pages/Welcome";
+import { MerchantPage } from "./pages/Merchant";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -64,6 +67,9 @@ function useDocumentTitle() {
     else if (pathname.startsWith("/order/")) title = `Order status — ${suffix}`;
     else if (pathname.startsWith("/policies/")) title = `Policies — ${suffix}`;
     else if (pathname.startsWith("/products/")) title = `Product — ${suffix}`;
+    else if (pathname === "/sell") title = `Open a shop — ${suffix}`;
+    else if (pathname === "/sell/welcome") title = `Welcome — ${suffix}`;
+    else if (pathname === "/merchant") title = `Merchant workshop — ${suffix}`;
     document.title = title;
   }, [pathname, search]);
 }
@@ -77,6 +83,10 @@ function Routes() {
 
   const product = matchPath("/products/:slug", pathname);
   if (product?.slug) return <ProductPage slug={product.slug} />;
+
+  if (pathname === "/sell") return <SellPage />;
+  if (pathname === "/sell/welcome") return <WelcomePage />;
+  if (pathname === "/merchant") return <MerchantPage />;
 
   if (pathname === "/cart") return <CartPage />;
   if (pathname === "/checkout") return <CheckoutPage />;

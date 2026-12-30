@@ -25,7 +25,8 @@ const columns = [
       { label: "How we source", to: "/policies/sourcing" },
       { label: "Privacy", to: "/policies/privacy" },
       { label: "Terms", to: "/policies/terms" },
-      { label: "Cart", to: "/cart" },
+      { label: "Sell on Elberto", to: "/sell" },
+      { label: "Merchant sign in", to: "/merchant" },
     ],
   },
 ];
