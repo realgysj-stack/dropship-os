@@ -612,3 +612,34 @@ largest accepted count.
 Scope of the round: (a) merchants can set up their own discount codes, shipping and
 dropshipping automation, supplier credentials and store profile from the workshop; (b) a security
 sweep of the whole surface, with proven defects fixed.
+
+### Round 2 findings and remediation
+
+Every row was proven by an out-of-tree harness against this tree before it was changed; the
+regression column names the test that now holds the behaviour in place.
+
+| ID | Severity | Location | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| R1 | major | `src/lib/merchants.ts:387-403` | Public signup squats a victim's email, then a verified Firebase sign-in joins that row and the squatter's password still opens the shop (`SQUAT 201 / VICTIM 200 / ATTACKER 200`). | Fixed: a verified sign-in rotates the stored password to a discarded value and revokes that account's sessions. `tests/merchant-account-security.test.ts` |
+| R2 | major | `src/app/api/checkout/route.ts:130-150` | A master-price cart checked out on a merchant storefront was charged the master price: `charged subtotal 3400, listing 4250`. | Fixed: a merchant storefront always charges its own listing price plus the variant delta. `tests/checkout-listing-price.test.ts` |
+| R3 | major | `src/lib/assistant.ts:1824-1830` | The deterministic order reply returned another store's order number, total, carrier and tracking number (`TRACK-88701`) to the master storefront. | Fixed with the shared `orderBelongsToStore` check, making wrong email, missing order and other store indistinguishable. `tests/assistant-order-store-scope.test.ts` |
+| R4 | major | `src/lib/seed.ts:389` | The generated owner password was printed to process logs on first production boot. | Fixed: the warning names the account and says the password is not logged; set `ADMIN_PASSWORD` before boot. |
+| R5 | major | `src/lib/api.ts:57-58` | No JSON body size cap on cart, checkout or merchant routes. | Fixed: `readJsonBody` enforces 64 kB on the declared length and on the body actually read, answering 413. |
+| R6 | major | `src/lib/auth.ts:32`, `src/lib/merchants.ts:318-330` | 5001 junk-email failures cleared the staff throttle map and unlocked a locked account; merchant login refused the correct password after 8 third-party failures. | Fixed: eviction never discards an active lockout, and the correct password is honoured through a lockout (staff and merchant). `tests/auth-throttle.test.ts`, `tests/merchant-account-security.test.ts` |
+| R7 | major | `src/lib/auth.ts:42-44`, `src/lib/merchants.ts:316` | No per-caller limit: one client made 200 attempts across 200 accounts, every one running a full scrypt (7.3 s / 9.5 s CPU). | Fixed: a caller-scoped ceiling of 40 failures per 10 minutes, refused before hashing, keyed from the first forwarding entry. `tests/auth-throttle.test.ts`, `tests/merchant-account-security.test.ts` |
+| R8 | minor | `src/app/api/admin/ai/route.ts:11-16`, `knowledge/route.ts:8-15`, `test/route.ts:11-15` | A signed-in customer role could read and write assistant model configuration (200 with config). | Fixed: all three require `getStaffUser`, answering 403 for an authenticated non-staff session. `tests/admin-authz.test.ts` |
+| R9 | minor | `src/lib/queries.ts:23` | An unparseable stored JSON field logged 120 characters of a customer's street, city and postcode. | Fixed: the log carries the value's length only. |
+| R10 | minor | `src/app/api/ml/intent/route.ts:47` | The 503 body included the Mongo configuration problem, which can name hosts and credentials. | Fixed: a fixed "No trained model is available." |
+| R11 | minor | `src/lib/integrations/verify.ts:100-102`, `src/lib/ai/config.ts:201-203` | An integration test URL and an assistant base URL could point at loopback, private ranges or the cloud metadata endpoint, and plain HTTP was accepted. | Fixed with `src/lib/net-guard.ts`: public HTTPS only, refusing loopback, link-local, private and single-label hosts. `tests/net-guard.test.ts` |
+| R12 | minor | `src/app/api/checkout/route.ts:52-57` | Customer name, email, street, city, region and postcode had no maximum length. | Fixed: explicit caps per field with field-level errors. |
+| R13 | minor | `src/app/api/cart/items/route.ts:29-37` | `Number()` coercion let `true`, `[5]` or `"5px"` name a product or quantity. | Fixed: only an integer number or a digit string is accepted. |
+| R14 | minor | `.github/workflows/ci.yml:15,18`, `pages.yml:25,30,51,54,70` | Actions referenced by mutable tags; the Pages workflow granted `pages: write` and `id-token: write` to the build job too. | Fixed: every action pinned to a commit SHA with the version in a comment, checkout keeps no credentials, and only the deploy job holds Pages write scope. |
+| R15 | minor | `Dockerfile:1,6,13,26-28` | Base image pinned by tag only and the runtime ran as root. | Fixed: digest-pinned `node:22-bookworm-slim`, `/data` and `.next` owned by the image's `node` user, `USER node`. |
+| R16 | minor | `src/lib/assistant-conversations.ts:150-160` | Every tokenless assistant turn inserted a row that lived 24 hours, with no ceiling. | Fixed: the purge trims to the newest 20 000 transcripts. |
+
+Accepted and not changed this round: the cart GET path still claims a store-less legacy cart on
+first read (`src/lib/api.ts:113-116`), because the claim is what keeps a pre-store cart usable and
+moving it to write-only paths needs a wider cart-flow change; a few merchant and store route
+handlers resolve their session outside the `try`, so a database failure there surfaces as a
+framework 500 rather than the route's own message; and per-caller keys trust the first
+`X-Forwarded-For` entry, which is only as trustworthy as the proxy in front of the app.
