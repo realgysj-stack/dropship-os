@@ -557,3 +557,43 @@ Still open at this commit, highest severity first (all with evidence in the sect
 Test-suite quality gaps reported but not fixed (assertions that cannot fail, uncovered store-address
 surface): tests/stores.test.ts:86-87, tests/store-checkout.test.ts:144,196. The store-address surface now
 has tests/store-address.test.ts; the two vacuous assertions remain.
+
+## Swarm report — store identity and storefront rework
+
+Scale. 3 build agents (server store identity, storefront routing, lazy first-store wizard) plus 46
+read-only hunters covering 12 review dimensions across the store, storefront, auth, checkout,
+pricing, routing, assistant, ML, ops and deploy surface. Concurrency was probed by doubling
+(2, 4, 8, 16, 16 accepted, no refusal), so no LIMIT was reached; 49 was the working ceiling this
+session used, short of the 200+ target. Agents ran in keep-alive loops; none was left running at
+the end of the session.
+
+Jobs completed. All 3 build jobs landed (server identity and routing build-green, wizard
+build-green) and are in commit 9230492. Of the 240 queued review cells, 46 were run to a verdict;
+the rest were not started. Hunters that returned "no proven defect" (checkout security, orders
+contract, listing authorisation, crypto/integration, API contract) did so with executed probes,
+not by inspection alone.
+
+Defects. 26 were logged as F1-F26 before remediation, and the second wave added G1-G20. Eight
+were fixed and are recorded in the remediation table above with proof; the rest are listed open
+with file:line and reproduction, highest severity first. The two most serious finds were both
+fixed: a failed Mongo boot restore was uploading the seed database over the newest snapshot, and
+an unverified Firebase email could sign into an existing merchant account. Two live product bugs
+were fixed in the deployed storefront: every store-code address 404'd because a case-sensitive
+regex was matched against a lowercased string, and order lookup could not retry and carried the
+previous order's email.
+
+Verification. Root typecheck, 48 test files / 735 tests, `next build`, and the web build all pass
+at the final commit. GitHub Actions CI and the Pages deploy are green, Render redeployed and
+serves the new API (`/api/stores` 200, headerless `/api/products` 404), and the deployed
+storefront was checked in a browser: brand landing page, shop directory, per-shop storefront with
+its own prices, `STORE-003` code address redirecting to its canonical shop path, and the signup
+page with Google/email sign-in.
+
+Risks and uncovered ground. The open defect list is real and unimplemented, not speculative:
+unbounded catalogue queries, assistant grounding gaps, builder assistant licence figures,
+knowledge-prompt sentinel injection, Terms tax wording, and the missing licence gate on listing
+updates are the ones most worth the next pass. Large areas of the 240-cell queue were never
+reviewed, and three reported gaps need product decisions rather than code: whether health should
+fail on backup failure, whether the master address should be reachable at all from the storefront,
+and whether merchant shop themes should be settable (theme_color is still never written, so every
+shop renders the schema default accent).
