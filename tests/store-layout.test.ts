@@ -164,3 +164,69 @@ describe("store layout storage", () => {
     });
   });
 });
+
+
+describe("freeform canvas validation", () => {
+  const canvas = (document: unknown) => ({
+    id: "design",
+    type: "designCanvas",
+    visible: true,
+    props: { label: "Storefront composition", document: JSON.stringify(document) },
+  });
+
+  it("accepts a bounded composition of supported blocks and normalises it", () => {
+    const result = layoutLib.validateLayout({
+      sections: [canvas({
+        version: 1,
+        nodes: [{
+          id: "main-wrap",
+          type: "container",
+          props: { width: 100, padding: 24, background: "#170d21", gradientTo: "#38133f", gap: 16 },
+          children: [
+            { id: "headline", type: "heading", props: { text: "Made for the story", color: "#ffffff", fontSize: 52, fontWeight: "800", textAlign: "center" } },
+            { id: "cta", type: "button", props: { text: "Shop the drop", href: "/products" } },
+          ],
+        }],
+      })],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.layout.sections[0].type).toBe("designCanvas");
+    const document = JSON.parse(String(result.layout.sections[0].props.document));
+    expect(document.nodes[0].children).toHaveLength(2);
+    expect(document.nodes[0].props.background).toBe("#170d21");
+  });
+
+  it("rejects unsafe image and button URLs", () => {
+    for (const node of [
+      { id: "image", type: "image", props: { src: "javascript:alert(1)" } },
+      { id: "button", type: "button", props: { text: "Click", href: "data:text/html,hello" } },
+    ]) {
+      const result = layoutLib.validateLayout({ sections: [canvas({ version: 1, nodes: [node] })] });
+      expect(result.ok).toBe(false);
+    }
+  });
+
+  it("rejects arbitrary style properties and unsupported element types", () => {
+    const badStyle = layoutLib.validateLayout({ sections: [canvas({ version: 1, nodes: [{ id: "box", type: "container", props: { customCss: "position:fixed" } }] })] });
+    const badNode = layoutLib.validateLayout({ sections: [canvas({ version: 1, nodes: [{ id: "frame", type: "iframe", props: {} }] })] });
+    expect(badStyle.ok).toBe(false);
+    expect(badNode.ok).toBe(false);
+  });
+
+  it("rejects children on non-container nodes and duplicate node ids", () => {
+    const badChildren = layoutLib.validateLayout({ sections: [canvas({ version: 1, nodes: [{ id: "title", type: "heading", props: { text: "Heading" }, children: [{ id: "nested", type: "text", props: { text: "No" } }] }] })] });
+    const duplicate = layoutLib.validateLayout({ sections: [canvas({ version: 1, nodes: [{ id: "same", type: "text", props: { text: "A" } }, { id: "same", type: "text", props: { text: "B" } }] })] });
+    expect(badChildren.ok).toBe(false);
+    expect(duplicate.ok).toBe(false);
+  });
+
+  it("enforces node count and nesting limits", () => {
+    const tooMany = Array.from({ length: 17 }, (_, index) => ({ id: `node-${index}`, type: "text", props: { text: "x" } }));
+    const rootOverflow = layoutLib.validateLayout({ sections: [canvas({ version: 1, nodes: tooMany })] });
+    const deep = { id: "level-1", type: "container", props: {}, children: [{ id: "level-2", type: "container", props: {}, children: [{ id: "level-3", type: "container", props: {}, children: [{ id: "level-4", type: "container", props: {}, children: [{ id: "level-5", type: "container", props: {}, children: [{ id: "level-6", type: "text", props: { text: "too deep" } }] }] }] }] }] };
+    const depthOverflow = layoutLib.validateLayout({ sections: [canvas({ version: 1, nodes: [deep] })] });
+    expect(rootOverflow.ok).toBe(false);
+    expect(depthOverflow.ok).toBe(false);
+  });
+});
