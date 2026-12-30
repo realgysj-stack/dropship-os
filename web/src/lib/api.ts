@@ -11,6 +11,7 @@ import type {
   MerchantDiscount,
   MerchantDiscountInput,
   MerchantDiscountPatch,
+  MerchantProductInput,
   MerchantLicence,
   MerchantSessionResult,
   MerchantSettings,
