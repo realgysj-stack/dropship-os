@@ -80,7 +80,7 @@ export const SECTION_DEFS: SectionDefinition[] = [
     label: "Freeform canvas",
     description: "Build a custom composition from containers, grids, cards, text, images, buttons, shapes and dividers.",
     glyph: "FX",
-    defaults: { label: "Custom composition", document: "{\\"version\\":1,\\"nodes\\":[]}" },
+    defaults: { label: "Custom composition", document: "{\"version\":1,\"nodes\":[]}" },
     fields: [
       { key: "label", label: "Canvas label", kind: "text", max: 60 },
       { key: "document", label: "Design document", kind: "paragraph", max: 24000, help: "Use Build Lab → Freeform to add visual elements and edit their properties. The saved canvas uses validated JSON." },
