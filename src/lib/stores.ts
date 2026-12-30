@@ -187,8 +187,6 @@ export function listStoreProducts(storeId: number, query: ProductQuery = {}): Pr
   const params: unknown[] = [storeId, storeId];
   if (query.channel === "merch") clauses.push("p.supplier_id IS NULL");
   if (query.channel === "dropshipping") clauses.push("p.supplier_id IS NOT NULL");
-  if (query.channel === "merch") clauses.push("p.supplier_id IS NULL");
-  if (query.channel === "dropshipping") clauses.push("p.supplier_id IS NOT NULL");
   if (query.category && query.category !== "All") {
     clauses.push("LOWER(p.category) = LOWER(?)");
     params.push(query.category);
@@ -207,7 +205,7 @@ export function listStoreProducts(storeId: number, query: ProductQuery = {}): Pr
 
 export function getStoreProductBySlug(storeId: number, slug: string): Product | null {
   const row = db()
-    .prepare(`${listingSelect("sl.store_id = ? AND sl.visible = 1 AND p.status = 'active' AND p.slug = ?")}`)
+    .prepare(`${listingSelect("sl.store_id = ? AND sl.visible = 1 AND p.status = 'active' AND (p.owner_store_id IS NULL OR p.owner_store_id = ?) AND p.slug = ?")}`)
     .get(storeId, storeId, slug) as Row | undefined;
   if (!row) return null;
   const variants = db()
