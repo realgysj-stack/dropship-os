@@ -679,6 +679,78 @@
   box-shadow: none;
 }
 
+/* The wireframe a palette tile shows instead of a monogram: what the element looks like. */
+.st-el-preview {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 31px;
+  padding: 3px;
+  border: 1px solid var(--st-line);
+  border-radius: 6px;
+  background: #12151a;
+  color: var(--st-text);
+}
+
+.st-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.st-el:hover .st-el-preview,
+.st-el:focus-visible .st-el-preview {
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+/* The card that follows the pointer during a drag: the element itself, at the line it lands on. */
+.st-placement {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--st-accent-bright);
+  border-radius: 10px;
+  background: rgba(18, 21, 26, 0.97);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.st-placement-thumb {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 62px;
+  height: 37px;
+  padding: 3px;
+  border-radius: 6px;
+  background: #0d1013;
+  color: #fff;
+}
+
+.st-placement-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.st-placement-text strong {
+  color: #fff;
+  font-weight: 600;
+}
+
+.st-placement-text span {
+  color: var(--st-muted, #9aa3af);
+  font-size: 10.5px;
+}
+
 .st-el-glyph {
   display: grid;
   place-items: center;
@@ -1220,22 +1292,25 @@ select.st-input option {
 
 .st-canvas-empty {
   display: grid;
+  align-content: center;
   justify-items: center;
   gap: 7px;
+  /* Fill the canvas so the whole page is a drop target, not just a strip at the top. */
+  min-height: 520px;
   padding: 72px 28px;
   text-align: center;
 }
 
 .st-canvas-empty-title {
   margin: 0;
-  color: #17191c;
-  font-size: 15px;
+  color: #9aa3af;
+  font-size: 13px;
   line-height: 1.35;
   letter-spacing: -0.01em;
 }
 
-.st-canvas-empty-title strong {
-  font-weight: 600;
+.st-canvas-empty.is-drop .st-canvas-empty-title {
+  color: #17191c;
 }
 
 .st-canvas-empty-body {
@@ -1445,4 +1520,176 @@ select.st-input option {
   .st-save-saving::before {
     animation: none;
   }
+}
+
+/* --------------------------------------------------------- drag and drop ---- */
+/*
+ * Drag is a second way to do everything, never the only one. Every handle below sits next to a
+ * plain button that does the same job, and the focus ring is shared with the rest of the studio.
+ */
+
+.st-palette-hint {
+  margin: 0 12px 10px;
+  color: var(--st-dim);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.st-el-grip {
+  margin-left: auto;
+  padding-left: 4px;
+  color: var(--st-dim);
+  font-size: 11px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.st-el:hover .st-el-grip,
+.st-el:focus-visible .st-el-grip {
+  opacity: 0.85;
+}
+
+.st-el:active {
+  cursor: grabbing;
+}
+
+.st-outline-row .st-outline-pick {
+  flex: 1 1 auto;
+}
+
+.st-outline-grip {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 17px;
+  align-self: stretch;
+  border-radius: 4px;
+  color: var(--st-dim);
+  font-size: 11px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.st-outline-grip:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--st-text);
+}
+
+.st-outline-grip:active {
+  cursor: grabbing;
+}
+
+.st-outline-row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--st-accent);
+}
+
+.st-outline-row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--st-accent);
+}
+
+.st-canvas-empty.is-drop {
+  outline: 2px dashed var(--st-accent);
+  outline-offset: -12px;
+  background: rgba(255, 107, 44, 0.06);
+}
+
+/* The section toolbar, shown on hover or while selected. It sits above the section's own
+   background for the same reason the selection ring does: sections paint over their wrapper. */
+.sf-tools {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(13, 14, 17, 0.9);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  pointer-events: none;
+}
+
+.sf-editable:hover .sf-tools,
+.sf-editable.is-selected .sf-tools,
+.sf-tools:focus-within {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.sf-tool {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #c9ccd2;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.sf-tool:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.sf-tool:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.sf-tool-grip {
+  cursor: grab;
+}
+
+.sf-tool-grip:active {
+  cursor: grabbing;
+}
+
+.sf-tool-danger:hover:not(:disabled) {
+  background: rgba(255, 107, 107, 0.18);
+  color: #ff8a8a;
+}
+
+.sf-editable.is-dragging {
+  opacity: 0.4;
+}
+
+/* The insertion line reuses ::before, which otherwise draws the hover ring. A drop is the more
+   urgent message, so it replaces the ring for as long as a drag is over the section. */
+.sf-editable.is-drop-before::before,
+.sf-editable.is-drop-after::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border: 0;
+  background: var(--st-accent);
+  box-shadow: 0 0 0 3px rgba(255, 107, 44, 0.22);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.sf-editable.is-drop-before::before {
+  top: 0;
+  bottom: auto;
+}
+
+.sf-editable.is-drop-after::before {
+  top: auto;
+  bottom: 0;
 }

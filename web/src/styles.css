@@ -6141,3 +6141,124 @@ select.input {
     transform: none;
   }
 }
+
+/* ============================================================== shop frame */
+/*
+ * A shop's own bar and footer. Deliberately quiet and short: the shop's name, the two things a
+ * customer needs from the shop itself, and the cart. The network's promotion strip, directory
+ * navigation and marketing footer belong to the network's pages, not to a merchant's storefront.
+ */
+
+.shop-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(11, 11, 12, 0.92);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+
+.shop-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  min-height: 64px;
+}
+
+.shop-bar-name {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 1.375rem;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+  transition: color 0.15s ease;
+}
+
+.shop-bar-name:hover {
+  color: var(--crimson-text);
+}
+
+.shop-bar-nav {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  margin-inline: auto;
+  font-size: 0.875rem;
+}
+
+.shop-bar-nav a {
+  padding-block: 0.5rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.shop-bar-nav a:hover {
+  color: var(--ink);
+}
+
+.shop-footer {
+  border-top: 1px solid var(--line);
+  background: var(--paper-2);
+}
+
+.shop-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem 1.75rem;
+  padding-block: 1.75rem;
+}
+
+.shop-footer-name {
+  font-family: var(--serif);
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.shop-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.15rem;
+  font-size: 0.8125rem;
+}
+
+.shop-footer-links a {
+  color: var(--text-muted);
+  transition: color 0.15s ease;
+}
+
+.shop-footer-links a:hover {
+  color: var(--ink);
+}
+
+.shop-footer-note {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.shop-footer-note a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .shop-bar-nav {
+    display: none;
+  }
+
+  .shop-footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

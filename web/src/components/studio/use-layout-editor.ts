@@ -22,9 +22,13 @@ export type LayoutEditor = {
   canRedo: boolean;
   select: (id: string | null) => void;
   addSection: (type: string, afterId?: string | null) => void;
+  /** Drop a new section at an exact position in the page, as drag-and-drop does. */
+  addSectionAt: (type: string, index: number) => void;
   removeSection: (id: string) => void;
   duplicateSection: (id: string) => void;
   moveSection: (id: string, delta: number) => void;
+  /** Move a section to an exact position; `index` is where it should sit afterwards. */
+  moveSectionTo: (id: string, index: number) => void;
   setVisible: (id: string, visible: boolean) => void;
   updateProp: (id: string, key: string, value: LayoutPropValue) => void;
   updateListItem: (id: string, key: string, index: number, field: string, value: string | number | boolean) => void;
@@ -92,6 +96,23 @@ export function useLayoutEditor(initial: StoreLayout): LayoutEditor {
     [commit],
   );
 
+  const addSectionAt = useCallback(
+    (type: string, index: number) => {
+      let created = "";
+      commit((current) => {
+        const taken = new Set(current.sections.map((section) => section.id));
+        created = uniqueId(type, taken);
+        const section = newSection(type, created);
+        const sections = [...current.sections];
+        const at = Math.max(0, Math.min(index, sections.length));
+        sections.splice(at, 0, section as LayoutSection);
+        return { ...current, sections };
+      });
+      if (created) window.setTimeout(() => setSelectedId(created), 0);
+    },
+    [commit],
+  );
+
   const removeSection = useCallback(
     (id: string) => {
       commit((current) => ({ ...current, sections: current.sections.filter((section) => section.id !== id) }));
@@ -132,6 +153,22 @@ export function useLayoutEditor(initial: StoreLayout): LayoutEditor {
         const sections = [...current.sections];
         const [moved] = sections.splice(index, 1);
         sections.splice(target, 0, moved);
+        return { ...current, sections };
+      });
+    },
+    [commit],
+  );
+
+  const moveSectionTo = useCallback(
+    (id: string, index: number) => {
+      commit((current) => {
+        const from = current.sections.findIndex((section) => section.id === id);
+        if (from < 0) return current;
+        const sections = [...current.sections];
+        const [moved] = sections.splice(from, 1);
+        const to = Math.max(0, Math.min(index, sections.length));
+        if (to === from) return current;
+        sections.splice(to, 0, moved);
         return { ...current, sections };
       });
     },
@@ -275,9 +312,11 @@ export function useLayoutEditor(initial: StoreLayout): LayoutEditor {
     canRedo,
     select,
     addSection,
+    addSectionAt,
     removeSection,
     duplicateSection,
     moveSection,
+    moveSectionTo,
     setVisible,
     updateProp,
     updateListItem,

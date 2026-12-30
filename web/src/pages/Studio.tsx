@@ -133,7 +133,9 @@ function StudioLocked() {
 type SaveState = { status: "idle" | "saving" | "saved" | "error"; message?: string };
 
 function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
-  const editor = useLayoutEditor(data.layout);
+  // The layout is the merchant's own page, exactly as stored. A shop that has never saved one
+  // arrives empty, so the canvas opens blank and nothing pre-made has to be filtered out here.
+  const editor = useLayoutEditor(useMemo(() => data.layout, [data.layout]));
   const [device, setDevice] = useState<DeviceWidth>("desktop");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
   const [showClear, setShowClear] = useState(false);
@@ -210,6 +212,8 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [editor.dirty]);
 
+  const total = editor.layout.sections.length;
+  const sectionCount = `${total} ${total === 1 ? "section" : "sections"}`;
   const status = save.status === "saving" ? "Saving…" : editor.dirty ? "Unsaved changes" : save.status === "error" ? "Not saved" : "Saved";
 
   return (
@@ -255,7 +259,13 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
           <Link to={`/${data.store.slug}`} className="st-btn">
             View shop
           </Link>
-          <button type="button" className="st-btn st-btn-primary" onClick={() => void onSave()} disabled={save.status === "saving"}>
+          <button
+            type="button"
+            className="st-btn st-btn-primary"
+            onClick={() => void onSave()}
+            disabled={save.status === "saving" || editor.layout.sections.length === 0}
+            title={editor.layout.sections.length === 0 ? "Add a section before saving" : undefined}
+          >
             Save page
           </button>
         </div>
@@ -314,10 +324,10 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
             <p className="st-statusline">
               Editing <strong>{SECTION_BY_TYPE[editor.selected.type]?.label ?? editor.selected.type}</strong>
               <span aria-hidden="true"> · </span>
-              {editor.layout.sections.length} sections
+              {sectionCount}
             </p>
           ) : (
-            <p className="st-statusline">{editor.layout.sections.length} sections</p>
+            <p className="st-statusline">{sectionCount}</p>
           )}
         </main>
 

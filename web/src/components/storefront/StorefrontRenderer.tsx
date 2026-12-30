@@ -1,5 +1,6 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, DragEvent, ReactNode } from "react";
 import type { LayoutSection, Product, PublicStore, StoreLayout } from "../../lib/types";
+import type { DropSide } from "../studio/drag";
 import type { CatalogueControls, SectionCommon, SectionMode } from "./contract";
 import { AnnouncementSection } from "./sections/AnnouncementSection";
 import { CatalogueSection } from "./sections/CatalogueSection";
@@ -36,6 +37,29 @@ function rows(value: unknown): Record<string, unknown>[] {
   return value.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null && !Array.isArray(entry));
 }
 
+/**
+ * Studio-only hooks that turn the rendered page into an editable canvas. The public storefront
+ * passes nothing, so a customer's page carries no handles, drop targets or extra markup.
+ *
+ * Everything here is drag state the canvas owns; the renderer only draws it. That keeps the
+ * drag rules in one place (the studio) and this file a straight mapping from props to pixels.
+ */
+export type SectionEditor = {
+  selectedId: string | null;
+  select: (id: string) => void;
+  move: (id: string, delta: number) => void;
+  duplicate: (id: string) => void;
+  remove: (id: string) => void;
+  dragStart: (id: string, event: DragEvent<HTMLElement>) => void;
+  dragEnd: () => void;
+  dragOver: (id: string, event: DragEvent<HTMLElement>) => void;
+  dragLeave: (id: string, event: DragEvent<HTMLElement>) => void;
+  drop: (id: string, event: DragEvent<HTMLElement>) => void;
+  /** Which edge of this section the dragged item would land on, if any. */
+  dropSide: (id: string) => DropSide | null;
+  draggingId: string | null;
+};
+
 export type StorefrontRendererProps = {
   layout: StoreLayout;
   store: PublicStore;
@@ -44,9 +68,8 @@ export type StorefrontRendererProps = {
   mode: SectionMode;
   onNavigate?: (href: string) => void;
   controls?: CatalogueControls;
-  /** Studio-only: mark and select sections in the canvas. */
-  selectedId?: string | null;
-  onSelectSection?: (id: string) => void;
+  /** Studio-only: selection, reordering and the per-section toolbar. */
+  editor?: SectionEditor;
 };
 
 function renderSection(section: LayoutSection, common: SectionCommon, controls?: CatalogueControls): ReactNode {
@@ -205,8 +228,7 @@ export function StorefrontRenderer({
   mode,
   onNavigate,
   controls,
-  selectedId,
-  onSelectSection,
+  editor,
 }: StorefrontRendererProps) {
   const accent = layout.theme.accent || store.themeColor || "#e11d2a";
   const style = {
@@ -227,31 +249,99 @@ export function StorefrontRenderer({
   return (
     <div className={themeClass} style={style}>
       {visible.map((section) => {
-        const selected = selectedId === section.id;
         const content = renderSection(section, common, controls);
         if (!content) return null;
-        if (!onSelectSection) {
+
+        if (!editor) {
           return (
             <div key={section.id} id={section.id} className="sf-section" data-section-id={section.id}>
               {content}
             </div>
           );
         }
+
+        const index = layout.sections.findIndex((entry) => entry.id === section.id);
+        const selected = editor.selectedId === section.id;
+        const side = editor.dropSide(section.id);
+        const classes = [
+          "sf-section",
+          "sf-editable",
+          selected ? "is-selected" : "",
+          editor.draggingId === section.id ? "is-dragging" : "",
+          side ? `is-drop-${side}` : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+
         return (
           <div
             key={section.id}
             id={section.id}
-            className={`sf-section sf-editable${selected ? " is-selected" : ""}`}
+            className={classes}
             data-section-id={section.id}
             role="group"
             aria-label={`Section ${section.id}`}
+            onDragOver={(event) => editor.dragOver(section.id, event)}
+            onDragLeave={(event) => editor.dragLeave(section.id, event)}
+            onDrop={(event) => editor.drop(section.id, event)}
             onClick={(event) => {
               // Let an interactive control inside the section keep its own click.
               const target = event.target as HTMLElement;
               if (target.closest("a,button,input,select,textarea")) return;
-              onSelectSection(section.id);
+              editor.select(section.id);
             }}
           >
+            <div className="sf-tools" onClick={(event) => event.stopPropagation()}>
+              <button
+                type="button"
+                className="sf-tool sf-tool-grip"
+                draggable
+                title="Drag to reorder"
+                aria-label={`Drag the ${section.type} section to reorder it`}
+                onDragStart={(event) => editor.dragStart(section.id, event)}
+                onDragEnd={editor.dragEnd}
+              >
+                <span aria-hidden="true">⠿</span>
+              </button>
+              <button
+                type="button"
+                className="sf-tool"
+                title="Move up"
+                aria-label={`Move the ${section.type} section up`}
+                disabled={index <= 0}
+                onClick={() => editor.move(section.id, -1)}
+              >
+                <span aria-hidden="true">↑</span>
+              </button>
+              <button
+                type="button"
+                className="sf-tool"
+                title="Move down"
+                aria-label={`Move the ${section.type} section down`}
+                disabled={index < 0 || index >= layout.sections.length - 1}
+                onClick={() => editor.move(section.id, 1)}
+              >
+                <span aria-hidden="true">↓</span>
+              </button>
+              <button
+                type="button"
+                className="sf-tool"
+                title="Duplicate"
+                aria-label={`Duplicate the ${section.type} section`}
+                onClick={() => editor.duplicate(section.id)}
+              >
+                <span aria-hidden="true">⧉</span>
+              </button>
+              <button
+                type="button"
+                className="sf-tool sf-tool-danger"
+                title="Delete"
+                aria-label={`Delete the ${section.type} section`}
+                onClick={() => editor.remove(section.id)}
+              >
+                <span aria-hidden="true">✕</span>
+              </button>
+            </div>
             {content}
           </div>
         );
