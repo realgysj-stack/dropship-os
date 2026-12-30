@@ -174,13 +174,6 @@ export function StoreChromeView({
       {footerLinks.length > 0 || Boolean(chrome?.footerNote?.trim()) ? (
         <footer className="shop-footer">
           <div className="shell shop-footer-inner">
-            <Link
-              to={`/${slug}`}
-              className="shop-footer-name"
-              onClick={(event) => stopPreviewNavigation(event, preview)}
-            >
-              {store.name}
-            </Link>
             {footerLinks.length > 0 ? (
               <nav className="shop-footer-links" aria-label="Store information">
                 {footerLinks.map((item, index) => (
