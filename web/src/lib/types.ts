@@ -406,7 +406,9 @@ export type StorefrontChrome = {
   headerLinks: StorefrontChromeLink[];
   footerLinks: StorefrontChromeLink[];
   footerNote: string;
+  showStoreName: boolean;
   showCart: boolean;
+  showChannelSwitcher: boolean;
 };
 
 export type StoreLayout = {
