@@ -1,18 +1,25 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { askAssistant, errorMessage } from "../lib/api";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { askAssistant, currentStoreSlug, errorMessage, isAbortError } from "../lib/api";
+import { useCart } from "../lib/cart-context";
 import { money } from "../lib/format";
 import type {
   AssistantAction,
+  AssistantConfirmation,
   AssistantHandoff,
   AssistantHistoryMessage,
   AssistantProduct,
+  Cart,
+  CartLine,
 } from "../lib/types";
-import { Link } from "../router";
+import { Link, useLocation } from "../router";
 import { Stars } from "./ui";
 
 /* ------------------------------------------------------------------ constants */
 
 const STORE_KEY = "dos_assistant_v2";
+/** A request that never answers must not leave the composer disabled for good. */
+const REQUEST_TIMEOUT_MS = 30000;
+const TIMEOUT_MESSAGE = "That took longer than expected, so I stopped waiting. Please try again.";
 const PANEL_ID = "asst-panel";
 const MAX_TURNS = 40;
 const MAX_CHARS = 400;
@@ -61,30 +68,148 @@ type BotTurn = {
   suggestions: string[];
   actions: AssistantAction[];
   handoff: AssistantHandoff | null;
+  cart: Cart | null;
+  confirmation: AssistantConfirmation | null;
 };
 type Turn = UserTurn | BotTurn;
 
-type Bootstrap = { turns: Turn[]; open: boolean; seen: boolean };
+type Bootstrap = { turns: Turn[]; open: boolean; seen: boolean; conversationId: string | null };
 
 /* --------------------------------------------------------------- persistence */
 
-function isTurn(value: unknown): value is Turn {
-  if (!value || typeof value !== "object") return false;
+/**
+ * The storefront a transcript belongs to. Two shops in one tab are two separate
+ * conversations, so the storage key carries the slug and every stored payload records
+ * the store it was written for.
+ */
+function storeScope(): string | null {
+  return currentStoreSlug();
+}
+
+function storageKey(scope: string | null): string {
+  return scope ? `${STORE_KEY}:${scope}` : STORE_KEY;
+}
+
+const MAX_TIME = 8.64e15;
+
+/** A timestamp `new Date()` and `Intl` can render without throwing. */
+function isTime(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= MAX_TIME;
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** Rebuilt field by field: a card missing a price or a hero can never reach render. */
+function normaliseProducts(value: unknown): AssistantProduct[] {
+  if (!Array.isArray(value)) return [];
+  const products: AssistantProduct[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const product = item as Record<string, unknown>;
+    const { id, slug, title, hero, priceCents, compareAtCents } = product;
+    if (typeof id !== "number" || !Number.isFinite(id)) continue;
+    if (!isText(slug) || !isText(title) || !isText(hero)) continue;
+    if (typeof priceCents !== "number" || !Number.isFinite(priceCents)) continue;
+    products.push({
+      id,
+      slug,
+      title,
+      subtitle: asText(product.subtitle),
+      hero,
+      priceCents,
+      compareAtCents: typeof compareAtCents === "number" && Number.isFinite(compareAtCents) ? compareAtCents : null,
+      rating: asCount(product.rating),
+      reviews: asCount(product.reviews),
+      inventory: asCount(product.inventory),
+      category: asText(product.category),
+      badge: typeof product.badge === "string" ? product.badge : null,
+    });
+  }
+  return products.slice(0, 3);
+}
+
+/** A stored turn becomes a Turn only if every field render depends on is sound. */
+function toTurn(value: unknown): Turn | null {
+  if (!value || typeof value !== "object") return null;
   const turn = value as Record<string, unknown>;
-  if (typeof turn.id !== "string" || typeof turn.text !== "string" || typeof turn.at !== "number") return false;
-  return turn.role === "user" || turn.role === "assistant";
+  const { id, text, at } = turn;
+  if (!isText(id) || !isText(text) || !isTime(at)) return null;
+  if (turn.role === "user") return { id, role: "user", text, at };
+  if (turn.role !== "assistant") return null;
+  return {
+    id,
+    role: "assistant",
+    text,
+    at,
+    products: normaliseProducts(turn.products),
+    suggestions: normaliseStrings(turn.suggestions, 4),
+    actions: normaliseActions(turn.actions),
+    handoff: normaliseHandoff(turn.handoff),
+    cart: normaliseCart(turn.cart),
+    // A stale confirmation must not survive a reload with its buttons live.
+    confirmation: null,
+  };
+}
+
+function normaliseTurns(value: unknown): Turn[] {
+  if (!Array.isArray(value)) return [];
+  const turns: Turn[] = [];
+  const ids = new Set<string>();
+  for (const item of value) {
+    const turn = toTurn(item);
+    if (!turn) continue;
+    if (ids.has(turn.id)) turn.id = `${turn.id}-${turns.length}`;
+    ids.add(turn.id);
+    turns.push(turn);
+  }
+  return turns.slice(-MAX_TURNS);
+}
+
+function parseBootstrap(raw: string | null, scope: string | null): Bootstrap | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object") return null;
+    const owner = typeof parsed.store === "string" ? parsed.store : null;
+    // Transcripts written before the key was store-scoped record no owner. They are
+    // only safe for the default storefront, where the old key is that store's key.
+    if (owner !== scope) return null;
+    return {
+      turns: normaliseTurns(parsed.turns),
+      open: parsed.open === true,
+      seen: parsed.seen === true,
+      conversationId: normaliseConversationId(parsed.conversationId),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function readStored(): Bootstrap {
+  const empty: Bootstrap = { turns: [], open: false, seen: false, conversationId: null };
   try {
-    const raw = window.sessionStorage.getItem(STORE_KEY);
-    if (!raw) return { turns: [], open: false, seen: false };
-    const parsed = JSON.parse(raw) as Partial<Bootstrap> | null;
-    if (!parsed || typeof parsed !== "object") return { turns: [], open: false, seen: false };
-    const turns = Array.isArray(parsed.turns) ? parsed.turns.filter(isTurn).slice(-MAX_TURNS) : [];
-    return { turns, open: parsed.open === true, seen: parsed.seen === true };
+    const scope = storeScope();
+    const scoped = parseBootstrap(window.sessionStorage.getItem(storageKey(scope)), scope);
+    if (scoped) return scoped;
+    // The unscoped key is read only as a fallback, and only when it proves it belongs
+    // to this same store. Another shop's transcript is never shown or resent.
+    if (scope) {
+      const legacy = parseBootstrap(window.sessionStorage.getItem(STORE_KEY), scope);
+      if (legacy) return legacy;
+    }
+    return empty;
   } catch {
-    return { turns: [], open: false, seen: false };
+    return empty;
   }
 }
 
@@ -102,6 +227,11 @@ function motionAllowed(): boolean {
   } catch {
     return true;
   }
+}
+
+/** Focus can only land on something the visitor can actually see. */
+function isVisible(el: HTMLElement | null): el is HTMLElement {
+  return !!el && el.isConnected && el.getClientRects().length > 0;
 }
 
 function normaliseActions(value: unknown): AssistantAction[] {
@@ -135,6 +265,79 @@ function normaliseHandoff(value: unknown): AssistantHandoff | null {
     email: handoff.email.trim(),
     subject: typeof handoff.subject === "string" && handoff.subject.trim() ? handoff.subject.trim() : "Question from the shop",
   };
+}
+
+function isCents(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function normaliseCartLine(value: unknown): CartLine | null {
+  if (!value || typeof value !== "object") return null;
+  const line = value as Record<string, unknown>;
+  const id = line.id;
+  const hasId = typeof id === "string" || (typeof id === "number" && Number.isFinite(id));
+  if (!hasId) return null;
+  if (!isCents(line.productId) || !isText(line.slug) || !isText(line.title) || !isText(line.image)) return null;
+  if (!isCents(line.qty) || !isCents(line.unitPriceCents) || !isCents(line.lineTotalCents)) return null;
+  if (!isCents(line.inventory)) return null;
+  return {
+    id: id as string | number,
+    productId: line.productId,
+    slug: line.slug,
+    title: line.title,
+    image: line.image,
+    variantName: asText(line.variantName),
+    qty: line.qty,
+    unitPriceCents: line.unitPriceCents,
+    lineTotalCents: line.lineTotalCents,
+    inventory: line.inventory,
+  };
+}
+
+/** A summary with a missing line would misstate the totals, so any bad part drops it. */
+function normaliseCart(value: unknown): Cart | null {
+  if (!value || typeof value !== "object") return null;
+  const cart = value as Record<string, unknown>;
+  if (!Array.isArray(cart.lines) || cart.lines.length > 50) return null;
+  const lines: CartLine[] = [];
+  for (const item of cart.lines) {
+    const line = normaliseCartLine(item);
+    if (!line) return null;
+    lines.push(line);
+  }
+  const totals = [cart.subtotalCents, cart.discountCents, cart.shippingCents, cart.taxCents, cart.totalCents];
+  if (!totals.every(isCents)) return null;
+  const threshold = isCents(cart.freeShippingThresholdCents) ? cart.freeShippingThresholdCents : 0;
+  return {
+    lines,
+    subtotalCents: cart.subtotalCents as number,
+    discountCents: cart.discountCents as number,
+    shippingCents: cart.shippingCents as number,
+    taxCents: cart.taxCents as number,
+    totalCents: cart.totalCents as number,
+    freeShippingThresholdCents: threshold,
+    discountCode: typeof cart.discountCode === "string" && cart.discountCode.trim() ? cart.discountCode.trim() : null,
+    discountMessage:
+      typeof cart.discountMessage === "string" && cart.discountMessage.trim() ? cart.discountMessage.trim() : null,
+  };
+}
+
+function normaliseConfirmation(value: unknown): AssistantConfirmation | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (!isText(raw.prompt) || !isText(raw.confirmText) || !isText(raw.cancelText)) return null;
+  const confirmation: AssistantConfirmation = {
+    prompt: raw.prompt.trim(),
+    confirmText: raw.confirmText.trim(),
+    cancelText: raw.cancelText.trim(),
+  };
+  const [action] = normaliseActions([raw.action]);
+  if (action) confirmation.action = action;
+  return confirmation;
+}
+
+function normaliseConversationId(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= 200 ? value.trim() : null;
 }
 
 /* -------------------------------------------------------------------- icons */
@@ -277,6 +480,77 @@ function RevealText({ id, text }: { id: string; text: string }) {
 
 /* ------------------------------------------------------------- product cards */
 
+type BuyResult = { ok: boolean; text: string };
+
+/** A compact add-to-cart control: quantity, one button, an inline result. */
+function ProductBuy({ product }: { product: AssistantProduct }) {
+  const { addItem } = useCart();
+  const [qty, setQty] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<BuyResult | null>(null);
+  // Never offer more than the shelf has, and never more than 20.
+  const max = Math.max(1, Math.min(20, product.inventory > 0 ? product.inventory : 1));
+
+  const add = async () => {
+    if (busy) return;
+    setBusy(true);
+    setResult(null);
+    try {
+      const cart = await addItem({ productId: product.id, qty });
+      const inCart = cart.lines
+        .filter((line) => line.productId === product.id)
+        .reduce((sum, line) => sum + (Number.isFinite(line.qty) ? line.qty : 0), 0);
+      setResult({ ok: true, text: inCart > 1 ? `Added — ${inCart} in your cart` : "Added to your cart" });
+      setQty(1);
+    } catch (caught) {
+      // The backend's own reason is more useful than a generic message.
+      setResult({ ok: false, text: errorMessage(caught) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="asst-buy">
+      <div className="asst-qty" role="group" aria-label={`Quantity for ${product.title}`}>
+        <button
+          type="button"
+          className="asst-qty-btn"
+          onClick={() => setQty((current) => Math.max(1, current - 1))}
+          disabled={busy || qty <= 1}
+          aria-label={`Decrease quantity of ${product.title}`}
+        >
+          −
+        </button>
+        <span className="asst-qty-value">{qty}</span>
+        <button
+          type="button"
+          className="asst-qty-btn"
+          onClick={() => setQty((current) => Math.min(max, current + 1))}
+          disabled={busy || qty >= max}
+          aria-label={`Increase quantity of ${product.title}`}
+        >
+          +
+        </button>
+      </div>
+      <button type="button" className="asst-add" onClick={() => void add()} disabled={busy}>
+        {busy ? "Adding…" : "Add to cart"}
+      </button>
+      {result ? (
+        result.ok ? (
+          <p className="asst-buy-msg asst-buy-ok" role="status">
+            {result.text}
+          </p>
+        ) : (
+          <p className="asst-buy-msg asst-buy-bad" role="alert">
+            {result.text}
+          </p>
+        )
+      ) : null}
+    </div>
+  );
+}
+
 function ProductResults({ products, onNavigate }: { products: AssistantProduct[]; onNavigate: () => void }) {
   const shown = products.slice(0, 3);
   return (
@@ -289,40 +563,155 @@ function ProductResults({ products, onNavigate }: { products: AssistantProduct[]
             : null;
         return (
           <li key={product.id}>
-            <Link
-              to={`/products/${product.slug}`}
-              className={`asst-product${soldOut ? " is-out" : ""}`}
-              onClick={onNavigate}
-            >
-              <span className="asst-product-media">
-                <img src={product.hero} alt="" width={140} height={175} loading="lazy" decoding="async" />
-              </span>
-              <span className="asst-product-body">
-                <span className="asst-product-title">{product.title}</span>
-                <span className="asst-product-price">
-                  <span className="asst-product-now">{money(product.priceCents)}</span>
-                  {compare !== null ? <s className="asst-product-was">{money(compare)}</s> : null}
-                  {compare !== null ? <span className="sr-only">, reduced from {money(compare)}</span> : null}
+            <div className={`asst-product${soldOut ? " is-out" : ""}`}>
+              <Link to={`/products/${product.slug}`} className="asst-product-link" onClick={onNavigate}>
+                <span className="asst-product-media">
+                  <img src={product.hero} alt="" width={140} height={175} loading="lazy" decoding="async" />
                 </span>
-                {product.rating > 0 ? (
-                  <span className="asst-product-rating">
-                    <Stars rating={product.rating} size={11} />
-                    <span className="asst-product-reviews">{product.reviews.toLocaleString("en-US")}</span>
+                <span className="asst-product-body">
+                  <span className="asst-product-title">{product.title}</span>
+                  <span className="asst-product-price">
+                    <span className="asst-product-now">{money(product.priceCents)}</span>
+                    {compare !== null ? (
+                      <s className="asst-product-was" aria-hidden="true">
+                        {money(compare)}
+                      </s>
+                    ) : null}
+                    {compare !== null ? <span className="sr-only">, reduced from {money(compare)}</span> : null}
                   </span>
-                ) : null}
-                {soldOut ? (
-                  <span className="asst-product-state asst-product-out">Sold out</span>
-                ) : (
-                  <span className="asst-product-state asst-product-view">
-                    View <ArrowIcon />
-                  </span>
-                )}
-              </span>
-            </Link>
+                  {product.rating > 0 ? (
+                    <span className="asst-product-rating">
+                      <Stars rating={product.rating} size={11} />
+                      <span className="asst-product-reviews">{product.reviews.toLocaleString("en-US")}</span>
+                    </span>
+                  ) : null}
+                  {soldOut ? (
+                    <span className="asst-product-state asst-product-out">Sold out</span>
+                  ) : (
+                    <span className="asst-product-state asst-product-view">
+                      View <ArrowIcon />
+                    </span>
+                  )}
+                </span>
+              </Link>
+              {soldOut ? null : <ProductBuy product={product} />}
+            </div>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/* -------------------------------------------------------------- cart summary */
+
+/** One small block: line quantities, the totals the server confirmed, the cart link. */
+function CartSummary({ cart, onNavigate }: { cart: Cart; onNavigate: () => void }) {
+  return (
+    <div className="asst-cart" role="group" aria-label="Cart summary">
+      {cart.lines.length > 0 ? (
+        <ul className="asst-cart-lines">
+          {cart.lines.map((line) => (
+            <li key={line.id}>
+              <span className="asst-cart-line-title">{line.title}</span>
+              <span className="asst-cart-line-qty">×{line.qty}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="asst-cart-empty">Your cart is empty.</p>
+      )}
+      <dl className="asst-cart-totals">
+        <div>
+          <dt>Subtotal</dt>
+          <dd>{money(cart.subtotalCents)}</dd>
+        </div>
+        {cart.discountCents > 0 ? (
+          <div className="asst-cart-discount">
+            <dt>Discount{cart.discountCode ? ` (${cart.discountCode})` : ""}</dt>
+            <dd>−{money(cart.discountCents)}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Shipping</dt>
+          <dd>{cart.shippingCents === 0 ? "Free" : money(cart.shippingCents)}</dd>
+        </div>
+        <div>
+          <dt>Tax</dt>
+          <dd>{money(cart.taxCents)}</dd>
+        </div>
+        <div className="asst-cart-total">
+          <dt>Total</dt>
+          <dd>{money(cart.totalCents)}</dd>
+        </div>
+      </dl>
+      <Link to="/cart" className="asst-cart-link" onClick={onNavigate}>
+        View cart <ArrowIcon />
+      </Link>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------- confirmation */
+
+/**
+ * A proposed destructive change: two buttons, disabled once the shopper picks one.
+ * Only the newest confirmation in the transcript is answerable — an older one would
+ * send a prompt the server has already moved past — and it takes focus when it
+ * becomes answerable so a keyboard user does not have to walk back through the chips.
+ */
+function ConfirmationPrompt({
+  confirmation,
+  pending,
+  active,
+  onPrompt,
+}: {
+  confirmation: AssistantConfirmation;
+  pending: boolean;
+  active: boolean;
+  onPrompt: (text: string) => void;
+}) {
+  const [choice, setChoice] = useState<"confirm" | "cancel" | null>(null);
+  const used = choice !== null;
+  const locked = used || pending || !active;
+  const yesRef = useRef<HTMLButtonElement>(null);
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    // Once only: a later pending change must not pull the shopper out of the composer.
+    if (focusedRef.current || used || pending || !active) return;
+    focusedRef.current = true;
+    yesRef.current?.focus({ preventScroll: true });
+  }, [active, used, pending]);
+
+  const answer = (kind: "confirm" | "cancel", text: string) => {
+    if (locked) return;
+    setChoice(kind);
+    onPrompt(text);
+  };
+  return (
+    <div className="asst-confirm">
+      <p className="asst-confirm-prompt">{confirmation.prompt}</p>
+      <div className="asst-confirm-actions">
+        <button
+          type="button"
+          className="asst-confirm-yes"
+          ref={yesRef}
+          onClick={() => answer("confirm", confirmation.confirmText)}
+          disabled={locked}
+        >
+          {pending && choice === "confirm" ? "Sending…" : confirmation.confirmText}
+        </button>
+        <button
+          type="button"
+          className="asst-confirm-no"
+          onClick={() => answer("cancel", confirmation.cancelText)}
+          disabled={locked}
+        >
+          {pending && choice === "cancel" ? "Sending…" : confirmation.cancelText}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -459,6 +848,9 @@ function Thinking() {
 /* ----------------------------------------------------------------- assistant */
 
 export function Assistant() {
+  const { search } = useLocation();
+  /** The shop this conversation belongs to. Client-side navigation can change it. */
+  const scope = useMemo(() => storeScope(), [search]);
   const [boot] = useState<Bootstrap>(readStored);
   const [open, setOpen] = useState(boot.open);
   const [seen, setSeen] = useState(boot.seen);
@@ -467,6 +859,8 @@ export function Assistant() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastQuery, setLastQuery] = useState<string | null>(null);
+  /** The server's conversation handle, kept with the transcript and cleared with it. */
+  const [conversationId, setConversationId] = useState<string | null>(boot.conversationId);
   const [isSheet, setIsSheet] = useState(() => {
     try {
       return window.matchMedia("(max-width: 639px)").matches;
@@ -480,9 +874,14 @@ export function Assistant() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const turnsRef = useRef(turns);
+  const conversationRef = useRef(conversationId);
   const pendingRef = useRef(false);
   const generationRef = useRef(0);
   const seqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const openedRef = useRef(false);
   const titleId = useId();
   const inputId = useId();
   const hintId = useId();
@@ -496,17 +895,51 @@ export function Assistant() {
     turnsRef.current = turns;
   }, [turns]);
 
-  /** Persist transcript and layout state; storage can be blocked, so never trust it. */
+  useEffect(() => {
+    conversationRef.current = conversationId;
+  }, [conversationId]);
+
+  /** Leaving the page must not leave a request (or its timer) running. */
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+
+  /* A different shop is a different conversation: never show or resend one in the
+     other, even when the switch happens without a page reload. */
+  const scopeRef = useRef(scope);
+  useEffect(() => {
+    if (scopeRef.current === scope) return;
+    scopeRef.current = scope;
+    generationRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    pendingRef.current = false;
+    setPending(false);
+    setTurns([]);
+    setError(null);
+    setLastQuery(null);
+    conversationRef.current = null;
+    setConversationId(null);
+  }, [scope]);
+
+  /** Persist transcript and layout state under this store's own key; storage can be
+   *  blocked, so never trust it. The store is recorded so a reader can verify the owner. */
   useEffect(() => {
     try {
+      const owner = storeScope();
       window.sessionStorage.setItem(
-        STORE_KEY,
-        JSON.stringify({ open, seen, turns: turns.slice(-MAX_TURNS) }),
+        storageKey(owner),
+        JSON.stringify({ store: owner, open, seen, conversationId, turns: turns.slice(-MAX_TURNS) }),
       );
     } catch {
       /* Private mode or a full quota — the conversation still works in memory. */
     }
-  }, [open, seen, turns]);
+  }, [open, seen, conversationId, turns]);
 
   useEffect(() => {
     try {
@@ -531,10 +964,14 @@ export function Assistant() {
       if (!message || pendingRef.current) return;
       const echo = options.echo !== false;
       const generation = generationRef.current;
-      const history: AssistantHistoryMessage[] = turnsRef.current.map((turn) => ({
-        role: turn.role,
-        text: turn.text,
-      }));
+      const transcript = turnsRef.current;
+      // Sending a message that is already the newest turn would put it in the history
+      // twice: the request carries it once, as the message, not also as a prior turn.
+      const last = transcript[transcript.length - 1];
+      const repeated = last !== undefined && last.role === "user" && last.text === message;
+      const history: AssistantHistoryMessage[] = (repeated ? transcript.slice(0, -1) : transcript).map(
+        (turn) => ({ role: turn.role, text: turn.text }),
+      );
 
       pendingRef.current = true;
       setPending(true);
@@ -551,9 +988,25 @@ export function Assistant() {
       // tapped mid-draft leaves that draft untouched.
       setDraft((current) => (current.trim() === message ? "" : current));
 
+      const controller = new AbortController();
+      abortRef.current?.abort();
+      abortRef.current = controller;
+      // A request that never answers would otherwise disable the composer for the rest
+      // of the visit, so it is abandoned rather than awaited forever.
+      let timedOut = false;
+      const timer = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, REQUEST_TIMEOUT_MS);
+      const stale = () => generation !== generationRef.current || !mountedRef.current;
+
       try {
-        const response = await askAssistant(message, { history });
-        if (generation !== generationRef.current) return;
+        const response = await askAssistant(message, {
+          history,
+          conversationId: conversationRef.current ?? undefined,
+          signal: controller.signal,
+        });
+        if (stale()) return;
         const reply =
           typeof response.reply === "string" && response.reply.trim()
             ? response.reply
@@ -563,19 +1016,30 @@ export function Assistant() {
           role: "assistant",
           text: reply,
           at: Date.now(),
-          products: Array.isArray(response.products) ? response.products.slice(0, 3) : [],
+          products: normaliseProducts(response.products),
           suggestions: normaliseStrings(response.suggestions, 4),
           actions: normaliseActions(response.actions),
           handoff: normaliseHandoff(response.handoff),
+          cart: normaliseCart(response.cart),
+          confirmation: normaliseConfirmation(response.confirmation),
         };
+        const issued = normaliseConversationId(response.conversationId);
+        if (issued && issued !== conversationRef.current) {
+          conversationRef.current = issued;
+          setConversationId(issued);
+        }
         setTurns((previous) => [...previous, botTurn].slice(-MAX_TURNS));
       } catch (caught) {
-        if (generation !== generationRef.current) return;
-        setError(errorMessage(caught));
-        // Put the message back if the composer is still empty, so nothing typed is lost.
-        setDraft((current) => (current.trim() ? current : sentDraft));
+        if (stale()) return;
+        if (isAbortError(caught) && !timedOut) return;
+        setError(timedOut ? TIMEOUT_MESSAGE : errorMessage(caught));
+        // Put the message back if the composer is still empty, so nothing typed is lost —
+        // unless it was echoed as a turn, which would show it twice. "Try again" resends it.
+        if (!echo) setDraft((current) => (current.trim() ? current : sentDraft));
       } finally {
-        if (generation === generationRef.current) {
+        window.clearTimeout(timer);
+        if (abortRef.current === controller) abortRef.current = null;
+        if (!stale()) {
           pendingRef.current = false;
           setPending(false);
         }
@@ -587,25 +1051,35 @@ export function Assistant() {
   const sendPrompt = useCallback((text: string) => void send(text), [send]);
 
   const retry = useCallback(() => {
-    if (!lastQuery) return;
-    void send(lastQuery, { echo: false });
+    if (!lastQuery || pendingRef.current) return;
+    const transcript = turnsRef.current;
+    const last = transcript[transcript.length - 1];
+    // The failed turn is normally still the newest bubble, so echoing it again would
+    // show the same message twice. Only echo when it is genuinely missing.
+    const recorded = last !== undefined && last.role === "user" && last.text === lastQuery;
+    void send(lastQuery, { echo: !recorded });
   }, [lastQuery, send]);
 
   /* ---------------------------------------------------------------- panel UI */
 
+  /** Closing only updates state: focus is restored once the panel is gone, because on
+   *  mobile the launcher is display:none while the panel is open and cannot take focus. */
   const closePanel = useCallback(() => {
     setOpen(false);
-    launcherRef.current?.focus();
   }, []);
 
   const resetChat = useCallback(() => {
     generationRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
     pendingRef.current = false;
     setPending(false);
     setTurns([]);
     setError(null);
     setDraft("");
     setLastQuery(null);
+    conversationRef.current = null;
+    setConversationId(null);
     inputRef.current?.focus();
   }, []);
 
@@ -618,6 +1092,24 @@ export function Assistant() {
     if (!open) return;
     const focusTimer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 30);
     return () => window.clearTimeout(focusTimer);
+  }, [open]);
+
+  /* Remember what opened the panel, and hand focus back to something visible on close. */
+  useEffect(() => {
+    if (open) {
+      const active = document.activeElement;
+      returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      openedRef.current = true;
+      return;
+    }
+    if (!openedRef.current) return;
+    openedRef.current = false;
+    const target = isVisible(launcherRef.current)
+      ? launcherRef.current
+      : isVisible(returnFocusRef.current)
+        ? returnFocusRef.current
+        : null;
+    target?.focus({ preventScroll: true });
   }, [open]);
 
   useEffect(() => {
@@ -642,7 +1134,6 @@ export function Assistant() {
       if (event.key === "Escape") {
         event.stopPropagation();
         setOpen(false);
-        launcherRef.current?.focus();
         return;
       }
       if (event.key !== "Tab" || !isSheet) return;
@@ -653,10 +1144,11 @@ export function Assistant() {
       const first = items[0]!;
       const last = items[items.length - 1]!;
       const active = document.activeElement;
-      if (!event.shiftKey && active === last) {
+      const outside = !(active instanceof Node) || !root.contains(active);
+      if (!event.shiftKey && (active === last || outside)) {
         event.preventDefault();
         first.focus();
-      } else if (event.shiftKey && (active === first || !(active instanceof Node) || !root.contains(active))) {
+      } else if (event.shiftKey && (active === first || outside)) {
         event.preventDefault();
         last.focus();
       }
@@ -694,6 +1186,7 @@ export function Assistant() {
   }, []);
 
   const canSend = !pending && draft.trim().length > 0;
+  const lastAssistant = [...turns].reverse().find((turn) => turn.role === "assistant");
 
   return (
     <div className={`asst${open ? " is-open" : ""}`}>
@@ -719,7 +1212,12 @@ export function Assistant() {
               </p>
             </div>
             <div className="asst-head-actions">
-              <button type="button" className="asst-iconbtn asst-newchat" onClick={resetChat}>
+              <button
+                type="button"
+                className="asst-iconbtn asst-newchat"
+                aria-label="Start a new chat"
+                onClick={resetChat}
+              >
                 <RefreshIcon />
                 <span>New chat</span>
               </button>
@@ -762,7 +1260,16 @@ export function Assistant() {
                     {turn.products.length > 0 ? (
                       <ProductResults products={turn.products} onNavigate={closePanel} />
                     ) : null}
+                    {turn.cart ? <CartSummary cart={turn.cart} onNavigate={closePanel} /> : null}
                     {turn.handoff ? <Handoff handoff={turn.handoff} /> : null}
+                    {turn.confirmation ? (
+                      <ConfirmationPrompt
+                        confirmation={turn.confirmation}
+                        pending={pending}
+                        active={turn.id === lastAssistant?.id}
+                        onPrompt={sendPrompt}
+                      />
+                    ) : null}
                     <FollowUps
                       actions={turn.actions}
                       suggestions={turn.suggestions}

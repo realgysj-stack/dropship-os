@@ -261,15 +261,23 @@ export type AskAssistantOptions = {
   history?: AssistantHistoryMessage[];
   /** Defaults to the visitor's cart token so cart questions resolve. */
   cartToken?: string;
+  /** Conversation handle from a previous reply, so the server can keep context. */
+  conversationId?: string;
   signal?: AbortSignal;
 };
 
 export async function askAssistant(message: string, options: AskAssistantOptions = {}): Promise<AssistantResponse> {
-  const body: { message: string; cartToken: string; history?: AssistantHistoryMessage[] } = {
+  const body: {
+    message: string;
+    cartToken: string;
+    history?: AssistantHistoryMessage[];
+    conversationId?: string;
+  } = {
     message,
     cartToken: options.cartToken ?? getCartToken(),
   };
   if (options.history && options.history.length > 0) body.history = options.history;
+  if (options.conversationId) body.conversationId = options.conversationId;
   return request<AssistantResponse>("/api/assistant", {
     method: "POST",
     body,

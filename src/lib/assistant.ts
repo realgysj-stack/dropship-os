@@ -1,7 +1,17 @@
 import { db } from "./db";
-import { getCartLines, getCategories, getOrderByNumber, getSettings, listProducts } from "./queries";
-import type { CartLine, Product } from "./types";
+import {
+  getCartLines,
+  getCategories,
+  getOrderByNumber,
+  getProductBySlug,
+  getSettings,
+} from "./queries";
+import { getStoreCategories, listStoreProducts, resolveStore } from "./stores";
+import { buildCart, cartScopeForToken } from "./api";
+import { POLICY_FLAT_SHIPPING_CENTS, getPolicy } from "./policies";
+import type { Cart, CartLine, Product, Variant } from "./types";
 import { catalogueForModel, composeModelReply, intentIsModelEligible } from "./assistant-model";
+import { MERCHANT_TOPICS, getMerchantAnswer, type MerchantTopic } from "./merchant-info";
 
 /**
  * Deterministic shopping assistant. Language understanding is keyword + rule based on purpose:
@@ -44,6 +54,20 @@ export type AssistantReply = {
   handoff?: { email: string; subject: string } | null;
   /** Which layer produced the answer. */
   source?: "rules" | "model";
+  /**
+   * The confirmed cart after a reply that changed it. Built from the tool's read-back of the
+   * database, never from prose. Optional so every existing caller is unaffected.
+   */
+  cart?: Cart;
+  /** Present when the assistant proposes a destructive or replacing action that needs a yes. */
+  confirmation?: {
+    prompt: string;
+    confirmText: string;
+    cancelText: string;
+    action?: AssistantAction;
+  };
+  /** Server-issued conversation handle the client echoes on the next turn. */
+  conversationId?: string;
 };
 
 export type AssistantTurn = {
@@ -56,6 +80,12 @@ export type AssistantInput = {
   cartToken?: string | null;
   /** Recent turns, oldest first. Used to resolve follow-ups like "cheaper" or "the second one". */
   history?: AssistantTurn[];
+  /**
+   * Storefront slug from `X-Store-Slug`. Resolved against the stores table; anything unknown
+   * falls back to the master store, so an unset value behaves exactly like the old
+   * master-only read. A merchant storefront reads its own listings and prices.
+   */
+  storeSlug?: string | null;
 };
 
 export type Intent =
@@ -72,6 +102,8 @@ export type Intent =
   | "order_lookup"
   | "human"
   | "identity"
+  | "merchant"
+  | "complaint"
   | "search";
 
 /* ------------------------------- formatting ------------------------------ */
@@ -163,16 +195,84 @@ const RECOMMEND = /\b(best|top|recommend|recommended|recommendation|popular|favo
 const COMPARE = /\b(compare|comparison|difference between|versus|vs\.?)\b/;
 const HUMAN = /\b(human|real person|live agent|speak to someone|talk to someone|support team|complaint|complain|manager)\b/;
 const IDENTITY = /\b(are you (?:a )?(?:bot|robot|human|ai|real)|who are you|what are you)\b/;
+
+/**
+ * Merchant hosting: the person wants to sell here, not buy here, so the answer comes from
+ * src/lib/merchant-info.ts rather than the catalogue. Every branch below needs an owner-side
+ * frame ("my shop", "selling here", "become a seller", a merchant fee question); the bare noun
+ * "shop" is deliberately not enough, so "where can I buy a shop towel" stays a product search
+ * and "do you sell gift cards" stays a shopper question.
+ */
+const MERCHANT = new RegExp(
+  [
+    String.raw`\b(?:open|start|set up|setup|launch|create|host|run)\s+(?:my|a|an|our|your|another)\s+(?:own\s+)?(?:shop|store|storefront)\b`,
+    String.raw`\b(?:open|start)\s+shop\b`,
+    String.raw`\b(?:can|could|may|should|how do|how can)\s+i\s+(?:also\s+|still\s+|please\s+)?sell\b`,
+    String.raw`\bsell(?:ing)?\s+(?:here|on here|on (?:this|your) (?:site|store|shop|marketplace)|my (?:own )?(?:products?|items?|stuff)|products? here)\b`,
+    String.raw`\bbecome\s+(?:a|an)\s+(?:seller|merchant|vendor)\b`,
+    String.raw`\b(?:be|being|sign up as)\s+(?:a|an)\s+(?:seller|merchant|vendor)\b`,
+    String.raw`\b(?:add|upload|list)\s+(?:my|our)\s+(?:own\s+)?(?:products?|items?|listings?|catalogue|catalog)\b`,
+    String.raw`\b(?:pay|pays|paying|paid|payment|payments|fee|fees|free|cost|costs|charge|commission|payout|payouts)\b[^.!?]*\b(?:merchants?|sellers?|vendors?)\b`,
+    String.raw`\b(?:merchants?|sellers?|vendors?)\b[^.!?]*\b(?:pay|paid|fee|fees|free|cost|commission|payout|sell|selling)\b`,
+    String.raw`\bhost(?:ing)?\b(?=[^.!?]*\b(?:shop|store|products?)\b)`,
+    String.raw`\bnot an admin\b`,
+  ].join("|"),
+);
+
+/**
+ * A complaint about the assistant itself, not about a product. These are meta turns: the honest
+ * answer acknowledges the miss, says what this assistant can really do, and asks one question.
+ * It must never be answered as a failed catalogue search quoting the shopper's words back.
+ */
+const COMPLAINT = new RegExp(
+  [
+    String.raw`you(?:'re| are)\s+(?:not|n't)\s+(?:being\s+)?(?:conversational|understanding|listening|helpful|useful|making sense|getting (?:it|me|this))`,
+    String.raw`you(?:'re| are)\s+not understanding\b`,
+    String.raw`\bnot understanding me\b`,
+    String.raw`\bnot what i (?:meant|asked|wanted|said)\b`,
+    String.raw`\b(?:this|that|it)(?:'s| is)\s+(?:useless|pointless|hopeless|a waste)\b`,
+    String.raw`\byou(?:'re| are)\s+(?:useless|pointless|hopeless|broken|terrible|awful)\b`,
+    String.raw`\b(?:that|this) (?:doesn't|does not|isn't|is not) (?:help|make sense|answer)\b`,
+    String.raw`\bi(?:'m| am) not (?:getting|understanding) (?:anywhere|it)\b`,
+  ].join("|"),
+);
+
 const ORDER_NUMBER = /\bNW-?\d{4,6}\b/i;
 
+/**
+ * Which merchant fact the phrasing is really asking for. Order matters: a fee question that
+ * mentions money outranks a payout question, and anything about adding products or admin
+ * access is narrower than the default "how do I open a shop". Nothing here invents a topic;
+ * an unmatched message falls back to `open_shop`, which is the question being asked.
+ */
+const MERCHANT_TOPIC_RULES: Array<{ topic: MerchantTopic; pattern: RegExp }> = [
+  { topic: "fees", pattern: /\b(fee|fees|cost|costs|charge|charges|commission|free|price|pricing|subscription|percent)\b/ },
+  { topic: "payouts", pattern: /\b(pay|pays|paying|paid|payment|payments|payout|payouts|settle|settlement|earn|earnings|revenue)\b/ },
+  { topic: "listings", pattern: /\b(add|adding|list|listing|listings|upload|products?|items?|catalogue|catalog)\b/ },
+  { topic: "requirements", pattern: /\b(require|required|requirement|requirements|need|needs|eligible|eligibility|qualify|qualification|admin|document|documents|application|apply)\b/ },
+];
+
+function merchantTopicFor(message: string): MerchantTopic {
+  for (const rule of MERCHANT_TOPIC_RULES) {
+    if (rule.pattern.test(message)) return rule.topic;
+  }
+  return "open_shop";
+}
+
 export function detectIntent(message: string): Intent {
-  const text = message.toLowerCase().trim();
+  // Curly apostrophes are folded so "you’re" and "you're" behave alike.
+  const text = message.toLowerCase().replace(/[\u2019]/g, "'").trim();
   const words = text.split(/\s+/).filter(Boolean).length;
 
   if (GREETING.test(text) && words <= 4) return "greeting";
   if (THANKS.test(text) && words <= 6) return "thanks";
   if (IDENTITY.test(text)) return "identity";
+  if (COMPLAINT.test(text)) return "complaint";
   if (HUMAN.test(text)) return "human";
+  // Merchant hosting is tested before the shopping intents: "how much does it cost to sell
+  // here" contains "cost" but is not a price question. A message that talks about a cart is a
+  // shopper's turn, so it is never read as a merchant one.
+  if (MERCHANT.test(text) && !CART.test(text)) return "merchant";
   if (ORDER_NUMBER.test(message) || (words <= 12 && /\border\b/.test(text) && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(message)))
     return "order_lookup";
   if (CART.test(text)) return "cart";
@@ -187,25 +287,134 @@ export function detectIntent(message: string): Intent {
 }
 
 /**
- * Largest price the shopper named, in cents. Only explicit ceiling phrasings count, so
- * "under $100" or "$30 max" register but a bare "$100" mention does not.
+ * Bare conversational replies. "yes", "ok", "I don't like those" carry no product signal, so
+ * quoting them back as a missing SKU is nonsense. Until pending-question state exists, the
+ * honest answer acknowledges the message and asks one clarifying question. Anchored, so a real
+ * request that merely starts with "yes" or "no" is untouched.
  */
-export function parseBudgetCents(message: string): number | null {
+const BARE_AFFIRMATION =
+  /^(?:yes|yeah|yep|yup|sure|ok|okay|okey|alright|all right|sounds good|go ahead|go on|please do|please|thanks|thank you|great|perfect|got it|i see|fine)[.!\s]*$/;
+const BARE_NEGATION =
+  /^(?:(?:no|nope|nah|none|not really)(?: thanks| thank you)?|(?:i )?(?:don'?t|do not) (?:like|want) (?:those|these|that|this|them|it)|not (?:those|these|that|this)|never mind)[.!\s]*$/;
+
+/** Words about the conversation itself rather than the catalogue, including contraction residue. */
+const META_WORDS = new Set([
+  "conversational", "conversation", "assistant", "assistance", "chatbot", "chat", "bot", "robot",
+  "understand", "understanding", "listen", "listening", "talk", "talking", "speak", "speaking",
+  "say", "saying", "said", "work", "working", "broken", "useless", "silly", "stupid", "rude",
+  "polite", "helpful", "useful", "really", "actually",
+]);
+/** Apostrophe residue left by the tokenizer, e.g. the "re" in "you're". Never a product word. */
+const CONTRACTION_RESIDUE = new Set(["re", "ve", "ll", "don", "doesn", "isn", "wasn", "won", "can"]);
+
+/**
+ * Gift and occasion words. These are rarely catalogue attributes, so a literal keyword search
+ * misses every time. They select gift retrieval instead, which still only ever offers real
+ * in-stock products with real prices.
+ */
+const GIFT = /\b(gift|gifts|present|presents|birthday|birthdays|anniversary|anniversaries|christmas|wedding|graduation|treat)\b/;
+const OCCASION_WORDS = ["gift", "present", "birthday", "anniversary", "christmas", "wedding", "graduation", "treat"];
+
+/**
+ * A ceiling the shopper named, plus the currency it was named in.
+ *
+ * Handling decision on non-dollar ceilings, documented so it is not silently re-litigated:
+ * the catalogue stores one integer price in cents per product and per listing, with no
+ * per-currency price table. `stores.currency` exists, but nothing in this codebase prices in
+ * anything but the store default (US dollars) and there is no exchange-rate source. So "GBP 40"
+ * and "EUR 40" are recognised as the same kind of ceiling (4000 cents) but are never converted:
+ * the number is used at face value and the reply says so out loud, because quietly treating
+ * "40" as "$40" would quote a limit the shopper never gave. A bare number ("budget 50")
+ * assumes the store default, USD.
+ */
+export type ParsedBudget = {
+  cents: number;
+  currency: "USD" | "GBP" | "EUR";
+};
+
+const WORD_UNIT_NUMBERS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+};
+
+const WORD_TENS: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+
+/** "twenty five" / "twenty-five" / "fifteen" - small word numerals, which shoppers do type. */
+function wordNumberOf(phrase: string): number | null {
+  const parts = phrase.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  let total = 0;
+  let seen = false;
+  for (const part of parts) {
+    if (part === "hundred") {
+      total = (total || 1) * 100;
+      seen = true;
+      continue;
+    }
+    const value = WORD_UNIT_NUMBERS[part] ?? WORD_TENS[part];
+    if (value === undefined) return null;
+    total += value;
+    seen = true;
+  }
+  return seen ? total : null;
+}
+
+/** Regex alternation of the word numerals above, longest first so "twenty five" wins. */
+const WORD_NUMBER_PATTERN = (() => {
+  const units = Object.keys(WORD_UNIT_NUMBERS).slice(0, 9);
+  const forms: string[] = [];
+  for (const ten of Object.keys(WORD_TENS)) {
+    forms.push(ten);
+    for (const unit of units) forms.push(`${ten}[\\s-]${unit}`);
+  }
+  forms.push(...Object.keys(WORD_UNIT_NUMBERS));
+  return forms.sort((a, b) => b.length - a.length).join("|");
+})();
+
+function currencyOf(symbol: string | undefined, unit: string | undefined): ParsedBudget["currency"] {
+  const marker = `${symbol ?? ""}${unit ?? ""}`.toLowerCase();
+  if (marker.includes("\u00a3") || marker.startsWith("pound")) return "GBP";
+  if (marker.includes("\u20ac") || marker.startsWith("euro")) return "EUR";
+  return "USD";
+}
+
+/**
+ * The price ceiling the shopper named, with its currency. Only explicit ceiling phrasings
+ * count, so "under $100" or "$30 max" register but a bare "$100" mention does not.
+ */
+export function parseBudget(message: string): ParsedBudget | null {
   const text = message.toLowerCase();
-  const amount = "(\\d+(?:\\.\\d{1,2})?)";
+  const amount = `(?<amount>\\d+(?:\\.\\d{1,2})?|(?:${WORD_NUMBER_PATTERN}))`;
+  const currency = "(?<currency>[$\u00a3\u20ac])?";
   const patterns = [
-    new RegExp(`(?:under|below|less than|cheaper than|up to|within|no more than|budget of|max(?:imum)?(?: of)?)\\s*\\$?\\s*${amount}`),
-    new RegExp(`\\$\\s*${amount}\\s*(?:or less|or under|max|maximum|budget)`),
-    new RegExp(`${amount}\\s*dollars?\\s*(?:or less|max|maximum|budget)`),
+    // "under 40 pounds", "budget of $20", "budget 50", "max 30"
+    new RegExp(
+      `\\b(?:under|below|less than|cheaper than|up to|within|no more than|budget(?:\\s*of)?|max(?:imum)?)\\b\\s*${currency}\\s*${amount}`,
+    ),
+    // "$30 max", "40 euros or less"
+    new RegExp(`${currency}\\s*${amount}\\s*(?:or less|or under|max(?:imum)?|budget)`),
+    // "45 dollars", "fifty pounds", "around forty euros"
+    new RegExp(`${amount}\\s*(?<unit>dollars?|pounds?|euros?)`),
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
-    if (match) {
-      const value = Number.parseFloat(match[1]);
-      if (Number.isFinite(value) && value > 0) return Math.round(value * 100);
-    }
+    if (!match?.groups) continue;
+    const raw = match.groups.amount ?? "";
+    const value = /^\d/.test(raw) ? Number.parseFloat(raw) : wordNumberOf(raw);
+    if (value == null || !Number.isFinite(value) || value <= 0) continue;
+    return { cents: Math.round(value * 100), currency: currencyOf(match.groups.currency, match.groups.unit) };
   }
   return null;
+}
+
+/**
+ * Largest price the shopper named, in cents, whatever currency it was named in.
+ * See `ParsedBudget` for the non-dollar handling decision.
+ */
+export function parseBudgetCents(message: string): number | null {
+  return parseBudget(message)?.cents ?? null;
 }
 
 /** Topic words that imply a catalogue category even when no product text mentions them. */
@@ -335,11 +544,6 @@ function matchProduct(product: Product, keywords: string[], category: string | n
   return { score, matched, strong };
 }
 
-/** Relevance score for one product, 0 when nothing about the query touches it. */
-export function scoreProduct(product: Product, keywords: string[], category: string | null): number {
-  return matchProduct(product, keywords, category).score;
-}
-
 export type RankOptions = {
   keywords?: string[];
   category?: string | null;
@@ -394,10 +598,48 @@ function categoryList(categories: { name: string }[]): string {
   return listJoin(categories.slice(0, 3).map((category) => category.name));
 }
 
+/* ------------------------------- availability ---------------------------- */
+
+/**
+ * What can actually be bought right now. Stock is min(product, variant), exactly as
+ * `src/app/api/cart/items/route.ts` enforces it when a variant is added: a product can never
+ * promise more units than the chosen option holds, and a product whose only option is sold out
+ * is not in stock however healthy its product-level number looks. Variants are re-read here
+ * because the catalogue list query does not join them.
+ */
+type Availability =
+  | { known: false }
+  | { known: true; count: number };
+
+function variantsOf(product: Product): Variant[] | null {
+  const fresh = getProductBySlug(product.slug);
+  return fresh ? fresh.variants : null;
+}
+
+function availabilityOf(product: Product): Availability {
+  const variants = variantsOf(product);
+  // A failed lookup is not permission to claim stock: say what is true and point at the page.
+  if (variants == null) return { known: false };
+  if (variants.length === 0) return { known: true, count: product.inventory };
+  const sellable = Math.max(...variants.map((variant) => Math.min(product.inventory, variant.inventory)));
+  return { known: true, count: sellable };
+}
+
 function stockSentence(product: Product): string {
-  if (product.inventory <= 0) return " It's out of stock right now.";
-  if (product.inventory < 10) return ` Only ${product.inventory} left in stock.`;
+  const availability = availabilityOf(product);
+  if (!availability.known) return " Stock varies by option, so check the product page for the exact availability.";
+  if (availability.count <= 0) return " It's out of stock right now.";
+  if (availability.count < 10) return ` Only ${availability.count} left in stock.`;
   return "";
+}
+
+/** One-line availability clause for price and stock answers. */
+function availabilityPhrase(product: Product): string {
+  const availability = availabilityOf(product);
+  if (!availability.known) return "stock varies by option, so the product page has the exact availability";
+  if (availability.count <= 0) return "out of stock right now";
+  if (availability.count < 10) return `only ${availability.count} left in stock`;
+  return `${availability.count} in stock`;
 }
 
 function pricePhrase(product: Product): string {
@@ -411,12 +653,34 @@ function productLine(product: Product): string {
 
 /* ---------------------------------- data --------------------------------- */
 
-/** Cart lines for a client token, or null when the token is unknown. */
-export function cartLinesForToken(token: string | null | undefined): { cartId: number; lines: CartLine[] } | null {
-  if (!token) return null;
-  const row = db().prepare("SELECT id FROM carts WHERE token = ?").get(token) as { id: number } | undefined;
-  if (!row) return null;
-  return { cartId: row.id, lines: getCartLines(row.id) };
+/**
+ * Result of reading a cart for one store.
+ *
+ * `foreign` is not the same as unknown: the token is real but belongs to another storefront, and
+ * its contents are that store's data. Callers must answer honestly without describing the cart,
+ * mirroring the `cart_store_mismatch` refusal the cart API and the tool path return.
+ */
+export type CartLookup =
+  | { ok: true; cartId: number; lines: CartLine[] }
+  | { ok: false; reason: "foreign" | "none" };
+
+/**
+ * Cart lines for a client token, scoped to one store.
+ *
+ * The scope check is `cartScopeForToken` — the same helper the cart API and the tools use — so a
+ * token minted by another storefront is reported as `foreign` rather than read. A cart is one
+ * store's state: its lines, totals and discount code must never be disclosed under another store,
+ * and this read must never disagree with what `GET /api/cart` would answer.
+ */
+export function cartLinesForToken(
+  token: string | null | undefined,
+  storeId: number,
+): CartLookup {
+  if (!token) return { ok: false, reason: "none" };
+  const scope = cartScopeForToken(token, storeId);
+  if (scope.crossStore) return { ok: false, reason: "foreign" };
+  if (scope.cartId == null) return { ok: false, reason: "none" };
+  return { ok: true, cartId: scope.cartId, lines: getCartLines(scope.cartId) };
 }
 /* -------------------------------- context -------------------------------- */
 
@@ -443,8 +707,13 @@ function compareAnswer(first: Product, second: Product, intent: Intent): Assista
   const pricier = cheaper === first ? second : first;
   const difference = pricier.price - cheaper.price;
   const betterRated = first.rating >= second.rating ? first : second;
-  const stockLine = (product: Product) =>
-    product.inventory <= 0 ? "out of stock" : product.inventory < 10 ? `${product.inventory} left` : "in stock";
+  const stockLine = (product: Product) => {
+    const availability = availabilityOf(product);
+    if (!availability.known) return "stock varies by option";
+    if (availability.count <= 0) return "out of stock";
+    if (availability.count < 10) return `${availability.count} left`;
+    return "in stock";
+  };
   return {
     reply: `${first.title} is ${dollars(first.price)} and ${second.title} is ${dollars(second.price)} — a ${dollars(difference)} difference. ${cheaper.title} is the cheaper option. On ratings, ${betterRated.title} leads with ${betterRated.rating.toFixed(1)} from ${betterRated.reviews.toLocaleString("en-US")} reviews. Stock today: ${first.title} is ${stockLine(first)}, ${second.title} is ${stockLine(second)}.`,
     products: [toAssistantProduct(first), toAssistantProduct(second)],
@@ -509,6 +778,31 @@ function suggestionsFor(...items: string[]): string[] {
 
 const SUPPORT_ACTIONS = (email: string): AssistantAction[] => [actionsLink("Email support", `mailto:${email}`)];
 
+/**
+ * Policy answers quote the published copy from src/lib/policies.ts, the same module the policy
+ * pages and the policies API serve. Nothing here restates a policy sentence of its own, so a
+ * wording change is published once and the assistant follows it.
+ */
+function policyText(slug: string, heading: string): string {
+  const section = getPolicy(slug)?.sections.find((entry) => entry.heading === heading);
+  return section ? section.body.trim() : "";
+}
+
+function policyParagraph(slug: string, headings: string[]): string {
+  return headings.map((heading) => policyText(slug, heading)).filter(Boolean).join(" ");
+}
+
+
+/**
+ * Non-dollar ceilings are used at face value and never converted, so say so out loud rather
+ * than letting the shopper assume an exchange rate was applied.
+ */
+function budgetCaveat(budget: ParsedBudget | null): string {
+  if (!budget || budget.currency === "USD") return "";
+  const from = budget.currency === "GBP" ? "pounds" : "euros";
+  return ` Our prices are in US dollars, so I've used ${dollars(budget.cents)} as the limit rather than converting from ${from}.`;
+}
+
 /* --------------------------------- engine -------------------------------- */
 
 /**
@@ -523,12 +817,24 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   const message = (input.message ?? "").trim();
   const intent = detectIntent(message);
   const keywords = extractKeywords(message);
-  const maxPrice = parseBudgetCents(message);
+  const budget = parseBudget(message);
+  const maxPrice = budget?.cents ?? null;
   const hint = categoryHint(keywords);
+  const lower = message.toLowerCase();
 
-  const products = listProducts();
-  const categories = getCategories();
+  // Every read is store-scoped: an unknown or absent slug resolves to the master store, where
+  // `listStoreProducts` sells the master catalogue itself. A merchant storefront gets its own
+  // listings and its own retail prices, so the assistant can never quote a price the cart will
+  // not charge, or offer a product the store does not list.
+  const store = resolveStore(input.storeSlug);
+  const products = listStoreProducts(store.id);
+  // The master store owns the catalogue and has no listings by design, so its categories come
+  // from the catalogue itself; a merchant store's come from its own visible listings.
+  const categories = store.isMaster ? getCategories() : getStoreCategories(store.id);
   const settings = getSettings();
+  // Store identity comes from the stores table, never from the global settings default. With no
+  // slug (the master store) this stays exactly what it was: the settings store name.
+  const storeName = store.isMaster ? settings.storeName : store.name;
   const context = buildContext(input.history, products);
 
   const empty = (
@@ -545,6 +851,63 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     source: "rules",
   });
 
+  // Merchant hosting, answered from the same facts module the assistant's merchant tool reads,
+  // so the reply can never promise a signup flow, fee, payout or timeline the product lacks.
+  // Placed before the storefront checks: whether a shop can be created here does not depend on
+  // which storefront the question was typed on.
+  if (intent === "merchant") {
+    const asked = merchantTopicFor(lower);
+    const topic: MerchantTopic = MERCHANT_TOPICS.includes(asked) ? asked : "open_shop";
+    const facts = getMerchantAnswer(topic);
+    if (facts) {
+      const details = facts.details.slice(0, 2);
+      return empty(
+        [
+          facts.summary,
+          ...details,
+          "Self-serve onboarding isn't available, so I can't send you a sign-up link.",
+          facts.nextStep,
+        ].join(" "),
+        suggestionsFor("Can I add my products?", "Do you pay merchants?", "Email support"),
+        {
+          handoff: { email: settings.supportEmail, subject: "Merchant hosting enquiry" },
+          actions: SUPPORT_ACTIONS(settings.supportEmail),
+        },
+      );
+    }
+  }
+
+  // A complaint about the assistant itself is a repair turn, not a failed search. Acknowledge the
+  // miss, say plainly what this assistant can actually do, and ask one question to get back on
+  // track. The shopper's words are never quoted back as a missing product.
+  if (intent === "complaint") {
+    return empty(
+      "You're right that I missed what you needed, and I'm sorry. I can search this catalogue, explain a policy like shipping or returns, look up an order, or tell you what's in your cart. What were you trying to find or sort out?",
+      DEFAULT_SUGGESTIONS,
+      { actions: [actionsLink("Browse everything", "/products")] },
+    );
+  }
+
+  // A suspended merchant storefront must not be served the master catalogue as if it were
+  // selling. Say so plainly rather than answering with prices nobody can check out.
+  if (!store.isMaster && store.status !== "active") {
+    return empty(
+      `${storeName} isn't selling right now, so I can't quote prices or take orders from this storefront. If you have an open order, email ${settings.supportEmail} and the team will help.`,
+      DEFAULT_SUGGESTIONS,
+      { actions: SUPPORT_ACTIONS(settings.supportEmail), handoff: { email: settings.supportEmail, subject: `${storeName} enquiry` } },
+    );
+  }
+
+  // A storefront with no live listings has nothing to search; say that instead of producing a
+  // miss that quotes the shopper's words back at them.
+  if (products.length === 0) {
+    return empty(
+      `${storeName} doesn't have any products listed right now, so there's nothing for me to search. ${settings.supportEmail} can help if you expected to see something here.`,
+      DEFAULT_SUGGESTIONS,
+      { actions: SUPPORT_ACTIONS(settings.supportEmail) },
+    );
+  }
+
   if (intent === "greeting") {
     const stockCount = products.filter((product) => product.inventory > 0).length;
     const topPick = bestRated(products.filter((product) => product.inventory > 0), 1)[0];
@@ -553,7 +916,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       ? ` If you want a starting point, ${topPick.title} is our best-rated piece at ${dollars(topPick.price)}.`
       : "";
     return empty(
-      `Hi, welcome to ${settings.storeName}. I can search the ${stockCount} products we have in stock, check a price or size, explain shipping and returns, or look up an order. We currently carry ${shelves}.${pickLine}`,
+      `Hi, welcome to ${storeName}. I can search the ${stockCount} products we have in stock, check a price or size, explain shipping and returns, or look up an order. We currently carry ${shelves}.${pickLine}`,
       suggestionsFor("Best rated products", "What ships free?", "Track my order"),
       {
         actions: [actionsPrompt("Find a gift", "Help me find a gift"), actionsLink("Browse everything", "/products")],
@@ -569,7 +932,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
 
   if (intent === "identity") {
     return empty(
-      `I'm ${settings.storeName}'s shopping assistant. I answer from this store's own catalogue and policies — I can't browse the wider web, and I won't guess at a price or a delivery date I don't have. For anything I can't resolve, ${settings.supportEmail} reaches a person.`,
+      `I'm ${storeName}'s shopping assistant. I answer from this store's own catalogue and policies — I can't browse the wider web, and I won't guess at a price or a delivery date I don't have. For anything I can't resolve, ${settings.supportEmail} reaches a person.`,
       suggestionsFor("What can you do?", "Shipping details", "Returns policy"),
       { handoff: { email: settings.supportEmail, subject: "Question from the shop assistant" }, actions: SUPPORT_ACTIONS(settings.supportEmail) },
     );
@@ -589,7 +952,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   if (intent === "shipping") {
     const threshold = dollars(settings.freeShippingThreshold);
     return empty(
-      `US orders usually arrive in 3-5 business days, UK and EU in 4-8, and the rest of the world in 6-12. Standard shipping is free over ${threshold}, otherwise it's a flat $6.95, and you'll get a tracking number by email when the supplier dispatches.`,
+      `${policyText("shipping", "Delivery windows")} Standard shipping is free over ${threshold}, otherwise it's a flat ${dollars(POLICY_FLAT_SHIPPING_CENTS)}. ${policyText("shipping", "Tracking")}`.trim(),
       suggestionsFor("Returns policy", "What's in my cart", "Best rated products"),
       { actions: [actionsLink("Read the shipping policy", "/policies/shipping")] },
     );
@@ -597,7 +960,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
 
   if (intent === "returns") {
     return empty(
-      `You can return any unused item in its original packaging within 30 days of delivery for a full refund or exchange, though opened personal care and final-sale items are excluded. Email ${settings.supportEmail} with your order number and we'll get a prepaid label to you within one business day.`,
+      `${policyParagraph("returns", ["The window", "Exceptions", "How to start"])} You can reach us at ${settings.supportEmail}.`,
       suggestionsFor("Shipping times", "What's in my cart", "Best rated products"),
       {
         actions: [actionsLink("Read the returns policy", "/policies/returns")],
@@ -671,7 +1034,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   }
 
   if (intent === "cart") {
-    const cart = cartLinesForToken(input.cartToken);
+    const cart = cartLinesForToken(input.cartToken, store.id);
     if (!input.cartToken) {
       return empty(
         "I can't see a cart without a cart token, so add something from a product page and ask me again. I can still help you find products or explain shipping and returns.",
@@ -679,32 +1042,53 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
         { actions: [actionsLink("Browse products", "/products")] },
       );
     }
-    if (!cart || cart.lines.length === 0) {
+    // A token minted by another storefront is that store's cart, not this one's. Say so plainly
+    // and describe nothing — no titles, quantities, totals or discount code — exactly as the tool
+    // path refuses it with `cart_store_mismatch`.
+    if (!cart.ok && cart.reason === "foreign") {
+      return empty(
+        "That cart belongs to a different store, so I can't show or change it from this storefront. If you add something here, I'll track it in this store's own cart.",
+        suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"),
+        { actions: [actionsLink("Browse products", "/products")] },
+      );
+    }
+    if (!cart.ok || cart.lines.length === 0) {
       return empty("Your cart is empty right now. Want me to suggest something to start with?", suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"), {
         actions: [actionsLink("Browse products", "/products")],
       });
     }
-    const quantity = cart.lines.reduce((sum, line) => sum + line.qty, 0);
-    const subtotal = cart.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0);
-    const shownLines = cart.lines.slice(0, 3).map((line) => {
+    // Mirror the cart API exactly rather than re-deriving money here: `buildCart` is the same
+    // function `GET /api/cart` returns, so the discount, shipping, tax and total the shopper is
+    // quoted here are the figures the cart page and checkout will charge.
+    const money = buildCart(cart.cartId);
+    const quantity = money.lines.reduce((sum, line) => sum + line.qty, 0);
+    const shownLines = money.lines.slice(0, 3).map((line) => {
       const variant = line.variantName ? ` (${line.variantName})` : "";
-      return `${line.title}${variant} x${line.qty} (${dollars(line.unitPrice * line.qty)})`;
+      return `${line.title}${variant} x${line.qty} (${dollars(line.lineTotalCents)})`;
     });
-    const more = cart.lines.length - shownLines.length;
+    const more = money.lines.length - shownLines.length;
     const itemText = more > 0 ? `${listJoin(shownLines)} and ${count(more, "more line", "more lines")}` : listJoin(shownLines);
-    const shipping =
-      subtotal >= settings.freeShippingThreshold
-        ? "That qualifies for free standard shipping."
-        : `Add ${dollars(settings.freeShippingThreshold - subtotal)} more for free standard shipping.`;
+    const shortfall = settings.freeShippingThreshold - money.subtotalCents;
+    const shippingLine =
+      money.shippingCents === 0
+        ? "free standard shipping"
+        : shortfall > 0
+          ? `standard shipping ${dollars(money.shippingCents)}, so add ${dollars(shortfall)} more for free standard shipping`
+          : `standard shipping ${dollars(money.shippingCents)}`;
+    const totals = [`Subtotal ${dollars(money.subtotalCents)}`];
+    if (money.discountCents > 0) {
+      totals.push(`discount ${dollars(money.discountCents)}${money.discountCode ? ` with code ${money.discountCode}` : ""}`);
+    }
+    totals.push(shippingLine, `sales tax ${dollars(money.taxCents)}`, `total ${dollars(money.totalCents)}`);
     const cartProducts: AssistantProduct[] = [];
-    for (const line of cart.lines) {
+    for (const line of money.lines) {
       const product = products.find((candidate) => candidate.id === line.productId);
       if (product && !cartProducts.some((entry) => entry.id === product.id)) {
         cartProducts.push(toAssistantProduct(product));
       }
     }
     return {
-      reply: `Your cart has ${count(quantity, "item", "items")}: ${itemText}. Subtotal is ${dollars(subtotal)}, with ${settings.taxRate}% sales tax added at checkout. ${shipping}`,
+      reply: `Your cart has ${count(quantity, "item", "items")}: ${itemText}. ${listJoin(totals)}.`,
       products: cartProducts.slice(0, 3),
       suggestions: suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"),
       actions: [actionsLink("Open my cart", "/cart"), actionsPrompt("Anything cheaper?", "Anything cheaper?")],
@@ -712,6 +1096,56 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       intent,
       source: "rules",
     };
+  }
+
+  // Gifts and occasions are rarely catalogue attributes, so a literal keyword search always
+  // misses. Map them onto what the catalogue does record (tags, description, category) and, when
+  // nothing matches, offer the closest real products at real prices instead of claiming that the
+  // store stocks no gifts.
+  if ((intent === "search" || intent === "recommend") && GIFT.test(lower)) {
+    const occasion = new Set(OCCASION_WORDS);
+    const rest = keywords.filter((word) => !occasion.has(word) && !occasion.has(stem(word)));
+    const inStock = products.filter((product) => product.inventory > 0);
+    const pool = maxPrice == null ? inStock : inStock.filter((product) => product.price <= maxPrice);
+    const budgetLine = maxPrice != null ? ` under ${dollars(maxPrice)}` : "";
+    const caveat = budgetCaveat(budget);
+    if (pool.length > 0) {
+      const attributeHits = rankProducts(pool, {
+        keywords: [...OCCASION_WORDS, ...rest],
+        category: hint,
+        maxPriceCents: maxPrice,
+        limit: 3,
+      });
+      const scoped = rest.length > 0
+        ? rankProducts(pool, { keywords: rest, category: hint, maxPriceCents: maxPrice, limit: 20 })
+        : [];
+      const picks = attributeHits.length > 0 ? attributeHits : bestRated(scoped.length > 0 ? scoped : pool, 3);
+      return {
+        reply:
+          attributeHits.length > 0
+            ? `For a gift${budgetLine}, these come closest in our catalogue: ${listJoin(picks.map(productLine))}.${caveat}`
+            : `I don't keep a gift list, so the closest I can do is our best-rated pieces${budgetLine}: ${listJoin(picks.map(productLine))}.${caveat}`,
+        products: picks.map(toAssistantProduct),
+        suggestions: suggestionsFor("Anything cheaper?", "Best rated products", "Shipping details"),
+        actions: [actionsLink("Browse everything", "/products")],
+        handoff: null,
+        intent,
+        source: "rules",
+      };
+    }
+    // Nothing real fits the budget: say so honestly and show the nearest real options.
+    const cheapest = [...products].sort((a, b) => a.price - b.price).slice(0, 3);
+    if (cheapest.length > 0) {
+      return {
+        reply: `Nothing in our catalogue is${budgetLine || " available"} right now, so I can't promise a gift at that price. The closest real options are ${listJoin(cheapest.map(productLine))}.${caveat}`,
+        products: cheapest.map(toAssistantProduct),
+        suggestions: suggestionsFor("Best rated products", "Shipping details", "Returns policy"),
+        actions: [actionsLink("Browse everything", "/products")],
+        handoff: null,
+        intent,
+        source: "rules",
+      };
+    }
   }
 
   if (intent === "price_stock") {
@@ -725,14 +1159,8 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       );
     }
     const product = matches[0];
-    const availability =
-      product.inventory <= 0
-        ? "out of stock right now"
-        : product.inventory < 10
-          ? `only ${product.inventory} left in stock`
-          : `${product.inventory} in stock`;
     return {
-      reply: `${product.title}: ${pricePhrase(product)}, ${availability}.`,
+      reply: `${product.title}: ${pricePhrase(product)}, ${availabilityPhrase(product)}.`,
       products: [toAssistantProduct(product)],
       suggestions: suggestionsFor("Show similar products", "How long is shipping?", "Returns policy"),
       actions: [actionsLink(`View ${product.title}`, `/products/${product.slug}`), actionsPrompt("Show similar products", `More like ${product.title}`)],
@@ -758,6 +1186,18 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   // rather than falling back to a fresh catalogue search.
   if (CHEAPER_COMPARE.test(message.toLowerCase()) && context && context.shown.length >= 2) {
     return compareAnswer(context.shown[0], context.shown[1], intent);
+  }
+
+  // A bare "yes", "no" or "I don't like those" is a conversational turn, not a product word.
+  // Without pending-question state the honest answer acknowledges it and asks one clarifying
+  // question; quoting the token back as a missing SKU is nonsense.
+  const bare = lower.replace(/[\u2019]/g, "'").replace(/[^a-z' ]/g, " ").replace(/\s+/g, " ").trim();
+  if (BARE_AFFIRMATION.test(bare) || BARE_NEGATION.test(bare)) {
+    return empty(
+      `Understood. I can search the catalogue, check a price or stock, explain shipping and returns, or look up an order. What would you like me to look for?`,
+      DEFAULT_SUGGESTIONS,
+      { actions: [actionsLink("Browse everything", "/products")] },
+    );
   }
 
   /* ------------------------- conversational follow-ups ------------------------ */
@@ -815,15 +1255,22 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   if (intent === "recommend" || (maxPrice == null && keywords.length === 0 && hint == null)) {
     if (intent === "recommend") {
       const inStock = products.filter((product) => product.inventory > 0);
+      // A budget must survive with no keyword or category to rank on: "best under $50" used to
+      // fall straight back to the unfiltered best-rated list, which is how a $149 item answered it.
+      const pool = maxPrice == null ? inStock : inStock.filter((product) => product.price <= maxPrice);
       const scoped =
         keywords.length > 0 || hint != null
-          ? rankProducts(inStock, { keywords, category: hint, maxPriceCents: maxPrice, limit: 20 })
-          : inStock;
-      const picks = bestRated(scoped.length > 0 ? scoped : inStock, 3);
+          ? rankProducts(pool, { keywords, category: hint, maxPriceCents: maxPrice, limit: 20 })
+          : pool;
+      const picks = bestRated(scoped.length > 0 ? scoped : pool, 3);
       if (picks.length === 0) {
-        return empty("Nothing is in stock to recommend right now, sorry. Try checking back shortly.", DEFAULT_SUGGESTIONS, {
-          actions: [actionsLink("Browse everything", "/products")],
-        });
+        return empty(
+          maxPrice != null
+            ? `Nothing in our catalogue is under ${dollars(maxPrice)} right now, sorry.${budgetCaveat(budget)}`
+            : "Nothing is in stock to recommend right now, sorry. Try checking back shortly.",
+          DEFAULT_SUGGESTIONS,
+          { actions: [actionsLink("Browse everything", "/products")] },
+        );
       }
       const lines = picks.map(
         (product) => `${product.title} at ${dollars(product.price)} (${product.rating.toFixed(1)} from ${product.reviews.toLocaleString("en-US")} reviews)`,
@@ -848,6 +1295,17 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   // Product search.
   const matches = rankProducts(products, { keywords, category: hint, maxPriceCents: maxPrice, limit: 3 });
   if (matches.length === 0) {
+    // Never quote a conversational token back as a missing SKU: a message that only talks about
+    // the conversation (or is contraction residue like the "re" in "you're") gets an honest
+    // capability answer instead of "nothing matches re conversational assistance".
+    const contentWords = keywords.filter((word) => !CONTRACTION_RESIDUE.has(word));
+    if (contentWords.length > 0 && contentWords.every((word) => META_WORDS.has(stem(word)))) {
+      return empty(
+        `I'm ${storeName}'s shopping assistant, so I stick to what this catalogue and our policies actually say. I can search products, check a price or stock, explain shipping and returns, or look up an order. What would you like me to look at?`,
+        DEFAULT_SUGGESTIONS,
+        { actions: [actionsLink("Browse everything", "/products")] },
+      );
+    }
     const label = keywords.length > 0 ? `"${keywords.join(" ")}"` : "that";
     const budget = maxPrice != null ? ` under ${dollars(maxPrice)}` : "";
     const opening =
@@ -863,7 +1321,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   const reply =
     matches.length === 1
       ? `${top.title}: ${pricePhrase(top)}, rated ${top.rating.toFixed(1)} from ${top.reviews.toLocaleString("en-US")} reviews.${stockSentence(top)}`
-      : `${maxPrice != null ? `Here's what fits under ${dollars(maxPrice)}` : "Here's what I found"}: ${listJoin(matches.map(productLine))}.`;
+      : `${maxPrice != null ? `Here's what fits under ${dollars(maxPrice)}` : "Here's what I found"}: ${listJoin(matches.map(productLine))}.${budgetCaveat(budget)}`;
 
   return {
     reply,

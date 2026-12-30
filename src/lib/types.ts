@@ -110,3 +110,30 @@ export type OrderDetail = OrderSummary & {
   address: { line1?: string; city?: string; region?: string; postal?: string; country?: string };
   items: OrderItem[];
 };
+
+/**
+ * The confirmed cart shape the cart API returns and the storefront client mirrors. The assistant
+ * carries this on a reply after a cart-changing tool call so the UI can update without a reload.
+ */
+export type Cart = {
+  lines: {
+    id: number;
+    productId: number;
+    slug: string;
+    title: string;
+    image: string;
+    variantName: string;
+    qty: number;
+    unitPriceCents: number;
+    lineTotalCents: number;
+    inventory: number;
+  }[];
+  subtotalCents: number;
+  discountCents: number;
+  shippingCents: number;
+  taxCents: number;
+  totalCents: number;
+  freeShippingThresholdCents: number;
+  discountCode: string | null;
+  discountMessage: string | null;
+};

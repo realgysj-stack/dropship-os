@@ -2848,6 +2848,8 @@ select.input {
 .asst-launcher:hover {
   background: var(--ember);
   border-color: var(--ember);
+  /* #fff is 4.78:1 on ember; the --paper label it inherits would be 4.11:1. */
+  color: #fff;
   transform: translateY(-1px);
 }
 
@@ -2910,6 +2912,10 @@ select.input {
 .asst-panel {
   width: min(420px, calc(100vw - 24px));
   height: min(620px, calc(100dvh - 116px));
+  /* The panel is capped at 420px, so the viewport says nothing useful about how
+     much room a product card has. Product layout answers to the panel instead. */
+  container-type: inline-size;
+  container-name: asst-panel;
   display: flex;
   flex-direction: column;
   background: var(--paper);
@@ -2994,8 +3000,8 @@ select.input {
   align-items: center;
   justify-content: center;
   gap: 0.32rem;
-  min-width: 34px;
-  min-height: 34px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 0 0.4rem;
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -3107,7 +3113,8 @@ select.input {
 
 .asst-bubble-user .asst-time {
   text-align: right;
-  color: rgba(248, 246, 242, 0.62);
+  /* Dark-on-light against the ink bubble: 5.37:1 (was a pale 1.03:1). */
+  color: rgba(11, 11, 12, 0.62);
 }
 
 .asst-word {
@@ -3199,6 +3206,7 @@ select.input {
 
 .asst-product {
   display: flex;
+  flex-direction: column;
   height: 100%;
   overflow: hidden;
   border: 1px solid var(--line-strong);
@@ -3207,9 +3215,18 @@ select.input {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.asst-product:hover {
+.asst-product:hover,
+.asst-product:focus-within {
   border-color: var(--ink);
   box-shadow: var(--shadow-sm);
+}
+
+/* The product link keeps the old media-plus-body layout; the buy row sits under it. */
+.asst-product-link {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: inherit;
 }
 
 .asst-product-media {
@@ -3292,7 +3309,8 @@ select.input {
 }
 
 .asst-product-view {
-  color: var(--ember);
+  /* 5.61:1 on --paper; raw --ember on --paper is 4.11:1. */
+  color: #e8566e;
   font-weight: 500;
 }
 
@@ -3300,17 +3318,301 @@ select.input {
   color: var(--muted);
 }
 
-/* Three-up grid once there is room for it. */
-@media (min-width: 720px) {
+/* ------------------------------------------------------- in-chat add to cart */
+
+.asst-buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: auto;
+  padding: 0.4rem 0.55rem 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.asst-qty {
+  display: inline-flex;
+  align-items: center;
+  /* min-height, not height: the buttons size themselves to --tap inside the border. */
+  min-height: var(--tap);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+.asst-qty-btn {
+  width: var(--tap);
+  min-height: var(--tap);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.asst-qty-btn:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+
+.asst-qty-btn:disabled {
+  color: var(--line-strong);
+  cursor: not-allowed;
+}
+
+.asst-qty-btn:focus-visible,
+.asst-add:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 1px;
+}
+
+.asst-qty-value {
+  min-width: 20px;
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.asst-add {
+  min-height: var(--tap);
+  padding: 0 0.6rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.asst-add:hover:not(:disabled) {
+  border-color: var(--ember);
+  background: var(--ember);
+  color: #fff;
+}
+
+.asst-add:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.asst-buy-msg {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+
+.asst-buy-ok {
+  color: var(--moss);
+}
+
+/* 5.61:1 on the card's --paper fill (the panel error text uses 5.06:1 on --ember-soft). */
+.asst-buy-bad {
+  color: #e8566e;
+}
+
+/* ------------------------------------------------------------- cart summary */
+
+.asst-cart {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper-2);
+}
+
+.asst-cart-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asst-cart-lines li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+
+.asst-cart-line-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.asst-cart-line-qty {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.asst-cart-empty {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.asst-cart-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
+}
+
+.asst-cart-totals > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.asst-cart-totals dt {
+  color: var(--muted);
+}
+
+.asst-cart-totals dd {
+  margin: 0;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.asst-cart-discount dd {
+  color: var(--moss);
+}
+
+.asst-cart-total {
+  margin-top: 0.15rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.asst-cart-total dt {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.asst-cart-total dd {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.asst-cart-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.3rem;
+  min-height: var(--tap);
+  font-size: 0.72rem;
+  font-weight: 500;
+  /* 5.34:1 on the --paper-2 summary fill, the same accent the link chips use. */
+  color: #e8566e;
+}
+
+.asst-cart-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* -------------------------------------------------------------- confirmation */
+
+.asst-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--paper-2);
+}
+
+.asst-confirm-prompt {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.asst-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.asst-confirm-yes,
+.asst-confirm-no {
+  min-height: var(--tap);
+  padding: 0 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.asst-confirm-yes {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.asst-confirm-yes:hover:not(:disabled) {
+  border-color: var(--ember);
+  background: var(--ember);
+  color: #fff;
+}
+
+.asst-confirm-no:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.asst-confirm-yes:disabled,
+.asst-confirm-no:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.asst-confirm-yes:focus-visible,
+.asst-confirm-no:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 1px;
+}
+
+/* Two-up card grid once the panel itself is wide enough for it: at 400px the
+   panel leaves ~184px per card, which fits a 44px stepper and an add button.
+   Three-up never fits, because a 420px panel leaves only ~112px per card. */
+@container asst-panel (min-width: 400px) {
   .asst-products {
     grid-auto-flow: row;
     grid-auto-columns: auto;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow: visible;
     scroll-snap-type: none;
   }
 
-  .asst-product {
+  .asst-product-link {
     flex-direction: column;
   }
 
@@ -3322,6 +3624,11 @@ select.input {
 
   .asst-product-body {
     padding: 0.45rem 0.5rem 0.5rem;
+  }
+
+  /* The stepper owns one row and the button the next, at full card width. */
+  .asst-add {
+    flex: 1 1 auto;
   }
 }
 
@@ -3384,7 +3691,8 @@ select.input {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  min-height: 32px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 0.3rem 0.6rem;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
@@ -3422,13 +3730,15 @@ select.input {
 
 .asst-chip-link {
   border-color: var(--ember);
-  color: var(--ember-dark);
+  /* A lighter ember reads as the same accent on black: 5.61:1 (was 2.78:1). */
+  color: #e8566e;
 }
 
 .asst-chip-link:hover {
   border-color: var(--ember);
   background: var(--ember-soft);
-  color: var(--ember-dark);
+  /* 5.06:1 on the deeper hover fill (was 2.51:1). */
+  color: #e8566e;
 }
 
 /* ------------------------------------------------------------------- welcome */
@@ -3505,7 +3815,7 @@ select.input {
 .asst-input {
   display: block;
   width: 100%;
-  min-height: 42px;
+  min-height: var(--tap);
   max-height: 132px;
   padding: 0.58rem 0.7rem;
   border: 1px solid var(--line-strong);
@@ -3551,8 +3861,8 @@ select.input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: var(--tap);
+  height: var(--tap);
   flex: 0 0 auto;
   border: 1px solid var(--ink);
   border-radius: var(--radius-lg);
@@ -3565,6 +3875,8 @@ select.input {
 .asst-send:hover:not(:disabled) {
   border-color: var(--ember);
   background: var(--ember);
+  /* #fff is 4.78:1 on ember; the --paper arrow it inherits would be 4.11:1. */
+  color: #fff;
 }
 
 .asst-send:disabled {
@@ -3597,17 +3909,19 @@ select.input {
   flex: 1 1 auto;
   font-size: 0.72rem;
   line-height: 1.4;
-  color: var(--ember-dark);
+  /* 5.06:1 on the ember-soft panel (was 2.51:1). */
+  color: #e8566e;
 }
 
 .asst-retry {
   flex: 0 0 auto;
-  min-height: 30px;
+  min-height: var(--tap);
   padding: 0 0.55rem;
-  border: 1px solid var(--ember-dark);
+  /* Text and border both 5.06:1 on the ember-soft panel (was 2.51:1). */
+  border: 1px solid #e8566e;
   border-radius: var(--radius);
   background: transparent;
-  color: var(--ember-dark);
+  color: #e8566e;
   font-size: 0.7rem;
   font-weight: 600;
   cursor: pointer;

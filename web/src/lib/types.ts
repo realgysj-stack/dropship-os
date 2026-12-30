@@ -131,6 +131,14 @@ export type AssistantHistoryMessage = {
   text: string;
 };
 
+/** A pending write action the shopper must approve before it runs. */
+export type AssistantConfirmation = {
+  prompt: string;
+  confirmText: string;
+  cancelText: string;
+  action?: AssistantAction;
+};
+
 export type AssistantResponse = {
   reply: string;
   products: AssistantProduct[];
@@ -139,6 +147,12 @@ export type AssistantResponse = {
   intent?: string;
   handoff?: AssistantHandoff | null;
   source?: "rules" | "model";
+  /** The confirmed cart after an add or change, when the server returns one. */
+  cart?: Cart;
+  /** Present when the reply proposes a destructive action that needs a yes. */
+  confirmation?: AssistantConfirmation;
+  /** Server-issued conversation handle, sent back on the next turn. */
+  conversationId?: string;
 };
 
 export type ErrorPayload = {

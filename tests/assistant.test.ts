@@ -318,6 +318,6 @@ describe("POST /api/assistant", () => {
     expect(response.status).toBe(204);
     expect(response.headers.get("access-control-allow-origin")).toBe("https://realgysj-stack.github.io");
     expect(response.headers.get("access-control-allow-methods")).toBe("POST, OPTIONS");
-    expect(response.headers.get("access-control-allow-headers")).toBe("Content-Type, X-Cart-Token");
+    expect(response.headers.get("access-control-allow-headers")).toBe("Content-Type, X-Cart-Token, X-Store-Slug");
   });
 });

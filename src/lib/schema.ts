@@ -131,6 +131,53 @@ CREATE TABLE IF NOT EXISTS cart_items (
 );
 CREATE INDEX IF NOT EXISTS idx_cart_items_cart ON cart_items(cart_id);
 
+-- Server-side assistant state: one live conversation per (cart token, store). The client
+-- only echoes the opaque id; the transcript, shown products and constraints live here so
+-- a follow-up like "the second one" or "yes" resolves against what was actually said.
+CREATE TABLE IF NOT EXISTS assistant_conversations (
+  id TEXT PRIMARY KEY,
+  cart_token TEXT REFERENCES carts(token) ON DELETE CASCADE,
+  store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+  transcript TEXT NOT NULL DEFAULT '[]',
+  pending_kind TEXT,
+  pending_payload TEXT,
+  shown_ids TEXT NOT NULL DEFAULT '[]',
+  rejected_ids TEXT NOT NULL DEFAULT '[]',
+  constraints_json TEXT NOT NULL DEFAULT '{}',
+  turn_count INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_assistant_conv_cart ON assistant_conversations(cart_token, updated_at);
+CREATE INDEX IF NOT EXISTS idx_assistant_conv_expiry ON assistant_conversations(expires_at);
+-- One live conversation per cart and store. A null cart token keys the conversation by id
+-- alone, so the partial index deliberately excludes those rows.
+--
+-- This index is built on every boot, so a table that predates it can already hold two live rows
+-- for the same (cart token, store). Building the index over those rows would throw inside the
+-- schema exec, and that error rethrows out of the database open, failing every request. Only the
+-- rows that break the pairing are touched, and only the newest row of each pair survives: that is
+-- the row a new conversation for the cart would have left behind, because insertFresh deletes the
+-- cart's previous conversation whenever one starts. Pairings that are already unique, every row
+-- with a null cart token and every other statement in this file are left exactly as they are.
+DELETE FROM assistant_conversations
+  WHERE cart_token IS NOT NULL
+    AND rowid NOT IN (
+      SELECT rowid FROM (
+        SELECT rowid AS rowid,
+               ROW_NUMBER() OVER (
+                 PARTITION BY cart_token, store_id
+                 ORDER BY expires_at DESC, updated_at DESC, created_at DESC, rowid DESC
+               ) AS rn
+          FROM assistant_conversations
+         WHERE cart_token IS NOT NULL
+      )
+      WHERE rn = 1
+    );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_assistant_conv_live
+  ON assistant_conversations(cart_token, store_id) WHERE cart_token IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   number TEXT NOT NULL UNIQUE,
