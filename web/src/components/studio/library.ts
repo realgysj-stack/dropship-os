@@ -281,7 +281,7 @@ export function buildBlueprintLayout(blueprint: PageBlueprint): StoreLayout {
   return {
     version: 1,
     theme: { ...blueprint.theme },
-    chrome: { headerLinks: [], footerLinks: [], footerNote: "", showCart: true },
+    chrome: { headerLinks: [], footerLinks: [], footerNote: "", showStoreName: false, showCart: false, showChannelSwitcher: false },
     sections: blueprint.sections.map((entry, index) => ({
       id: `${entry.type.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${String(index + 1).padStart(2, "0")}`,
       type: entry.type,
