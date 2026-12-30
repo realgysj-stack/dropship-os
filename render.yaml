@@ -1,0 +1,36 @@
+# Render blueprint: the shop, plus the scheduled job that trains the intent pattern recogniser.
+#
+# The web service is the existing container. The training job is the same image with a different
+# command: it reads the labelled corpus, adds any shopper feedback stored in MongoDB, trains,
+# evaluates on a held-out slice, saves the samples, run and weights to MongoDB, and exits non-zero
+# if the model misses its accuracy floor, so a bad run is visible in the Render cron history.
+services:
+  - type: web
+    name: elberto-shops
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: dropship_os
+      - key: STOREFRONT_ORIGIN
+        sync: false
+
+  - type: cron
+    name: elberto-intent-trainer
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: npm run train:intent
+    schedule: "0 3 * * *"
+    plan: starter
+    envVars:
+      - key: MONGODB_URI
+        fromService:
+          type: web
+          name: elberto-shops
+          envVarKey: MONGODB_URI
+      - key: MONGODB_DB
+        value: dropship_os

@@ -389,3 +389,31 @@ the wave 5 hunters' evidence, and each was reproduced again by probe before bein
 - The planner never emits a structured handoff, so a model-configured deployment loses the escalation card the rules path produces.
 - Garbled queries ("hhel", "headphonez") get an honest no-match answer with the real categories, but no "did you mean" suggestion.
 - The storefront (`web/`) still has no test runner; assistant-client behaviour is covered only by typecheck and build.
+
+## Wave 7 — intent pattern recogniser and Render training job
+
+Added a CPU-only intent classifier trained on labelled shop words, its MongoDB persistence, a
+Render cron job that trains and saves it, and an endpoint that serves the newest saved model.
+Chosen over a CNN deliberately: at this vocabulary size a softmax model over hashed word and
+character n-grams trains in about fifteen seconds on one CPU with no tensor runtime, and the
+character features are what handle typos. See `docs/INTENT_MODEL.md`.
+
+Verified by probe and test:
+
+- `npm run train:intent` trains 18 intents on 192 examples and reports 62.5% top-1 and 87.5% top-3
+  on a 48-example held-out slice, in about 13 seconds. Both floors (0.55 top-1, 0.8 top-3) are met.
+- Without `MONGODB_URI` the run still trains and prints metrics but saves nothing, and exits 0
+  locally; on Render it exits 1 so a missing connection string cannot pass silently.
+- Samples, runs and model weights round-trip through an in-memory store in tests, including exact
+  float32 weight equality after base64 encode and decode.
+- The labelled corpus is checked against the assistant's `Intent` union, so a new intent without
+  training data fails a test instead of being silently unlearned.
+
+Limitations left in place:
+
+- The model is advisory. The assistant's deterministic rules still produce every answer, so no
+  regression test covers model-driven replies, because there are none yet.
+- The MongoDB path is exercised through the store interface, not against a live cluster, which this
+  environment does not have. The Render blueprint is written but has not been deployed from here.
+- Eighteen overlapping intents with about a dozen examples each limit top-1 accuracy. More labelled
+  feedback in `assistant_training_samples` is the intended way to improve it.
