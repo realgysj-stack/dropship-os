@@ -352,3 +352,40 @@ Reported with reproductions but not fixed in this wave, listed so they are not l
 - The planner never emits a handoff object, so a model-configured deployment loses the structured escalation card.
 - The storefront client sends up to 40 history turns while the route rejects bodies over 8 KB, so long conversations can 413 permanently.
 - The storefront (`web/`) still has no test runner; assistant-client behaviour is covered only by typecheck and build.
+
+## Wave 6 — second conversational pass after review
+
+The wave 5 delivery was rejected because several of the defects listed above were documented rather
+than fixed. This wave fixes the reproducible ones and adds a regression test for each. Baseline for
+this wave: 43 files / 665 tests pass; after it: **44 files / 674 tests pass**, root and `web/`
+typecheck clean, both builds green. No new agents were started for this wave: the defects came from
+the wave 5 hunters' evidence, and each was reproduced again by probe before being changed.
+
+### Defects fixed in this wave
+
+| defect | file | fix |
+| --- | --- | --- |
+| "add two of the bottle", "put two bottles in my cart" added one item | `src/lib/assistant-actions.ts` | worded quantities are parsed before the object, with or without "of the" |
+| a plural product name never matched its title ("bottles" vs "bottle") | `src/lib/assistant-actions.ts` | title-word matching folds a trailing plural to its singular |
+| "add both to my cart" with three products shown added three | `src/lib/assistant-actions.ts` | a collective add of "both" is capped at two |
+| "which is cheaper" after three products compared only the first two and could name the wrong one | `src/lib/assistant.ts` | the shown products are sorted by price and the two cheapest are compared |
+| "do you have anything cheaper", "is there anything cheaper" returned the capability blurb | `src/lib/assistant.ts` | the cheaper follow-up pattern covers the question forms shoppers actually type |
+| "which is cheaper" dead-ended when the prior question carried no product keywords | `src/lib/assistant.ts`, `src/app/api/assistant/route.ts` | the stored conversation's shown product ids stand in for the transcript when it yields no context |
+| a follow-up sent without history lost its context | `src/app/api/assistant/route.ts` | the stored transcript is used when the browser sends no history |
+| a shopper's conversation reset on the turn after their first add | `src/lib/assistant-conversations.ts` | an unbound conversation is bound to the token that presents its own secret id, exclusively |
+| two different adds in one turn replayed the first result and reported a false success | `src/lib/assistant-tools.ts` | the idempotency key includes a hash of the validated arguments |
+| long conversations could exceed the API body cap and fail the turn | `web/src/components/Assistant.tsx` | the transcript sent per turn is trimmed by size as well as turn count |
+| "how are you" returned the capability blurb | `src/lib/assistant.ts` | smalltalk intent with a human answer and a next step |
+| "my delivery arrived damaged" was answered as a catalogue miss | `src/lib/assistant.ts` | damaged-items intent with an apology, support email, photo request and prepaid label |
+| "what should i buy", "what's good", "what do you suggest" were not recommendation cues; bare "top" hijacked "looking for a top" | `src/lib/assistant.ts` | recommendation pattern rewritten around real cues, bare "top" removed |
+| "is the X on sale" was answered with the coupon-code blurb | `src/lib/assistant.ts` | on-sale questions route to a product search that quotes the real sale price |
+| "under $1,000" parsed as a $1.00 ceiling | `src/lib/assistant.ts` | thousands separators are accepted and stripped before parsing |
+| "under 40 pounds" was treated as dollars | `src/lib/assistant.ts` | the currency unit is read from the message |
+
+### Limitations this wave still did not remove
+
+- "I want the bag" is not read as a purchase intent; only add verbs start a cart write.
+- A comparison against a single shown product ("which is cheaper" when one item was shown) has nothing to compare, so it still asks for the second item.
+- The planner never emits a structured handoff, so a model-configured deployment loses the escalation card the rules path produces.
+- Garbled queries ("hhel", "headphonez") get an honest no-match answer with the real categories, but no "did you mean" suggestion.
+- The storefront (`web/`) still has no test runner; assistant-client behaviour is covered only by typecheck and build.

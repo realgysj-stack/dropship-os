@@ -391,7 +391,14 @@ function resolveProduct(
  * strongest word resolves; two products sharing it is a question, not a choice.
  */
 function matchTitleWord(normalised: string, catalogue: Product[]): Resolution | null {
-  const words = new Set(normalised.split(" ").filter((word) => word.length >= 4));
+  // "two bottles" names the same thing as "the bottle", so a plain plural is folded to its
+  // singular before matching a title word.
+  const words = new Set(
+    normalised
+      .split(" ")
+      .filter((word) => word.length >= 4)
+      .flatMap((word) => (word.endsWith("s") && word.length > 4 ? [word, word.slice(0, -1)] : [word])),
+  );
   let best = 0;
   let matches: Product[] = [];
   for (const product of catalogue) {
@@ -440,7 +447,7 @@ function requestedQty(normalised: string): number {
     if (match) return Number(match[1]);
   }
   const worded = normalised.match(
-    /\b(two|three|four|five|six|seven|eight|nine|ten)\s+of\s+(?:them|those|these|it)\b/,
+    /\b(two|three|four|five|six|seven|eight|nine|ten)\b\s+(?:of\s+)?(?:the\s+|my\s+|these\s+|those\s+|more\s+)?[a-z]/,
   );
   if (worded) return NUMBER_WORDS[worded[1]];
   return 1;
@@ -596,7 +603,10 @@ export async function runCartAction(input: CartActionInput): Promise<AssistantRe
   // A collective object ("all of them") is an instruction for every product in play. Each add goes
   // through the same tool as a single add, so stock caps and pricing stay the server's answer.
   if (ADD_ALL.test(normalised) && !THATS_ALL.test(normalised)) {
-    const targets = recent.slice(0, MAX_RECENT);
+    // "Both" means two, not every product in play: adding three because two were meant is a wrong
+    // cart the shopper has to undo.
+    const collective = /\bboth\b/.test(normalised) && !/\ball\b/.test(normalised) ? 2 : MAX_RECENT;
+    const targets = recent.slice(0, collective);
     if (targets.length === 0) return askWhatToAdd();
     if (!token) return missingCart(targets[0]);
 

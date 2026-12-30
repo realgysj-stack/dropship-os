@@ -109,6 +109,12 @@ export type AssistantInput = {
    * master-only read. A merchant storefront reads its own listings and prices.
    */
   storeSlug?: string | null;
+  /**
+   * Products the previous turn actually showed, from the stored conversation. Follow-ups like
+   * "which is cheaper" need them even when the prior question carried no product keywords, which
+   * is why the transcript alone is not always enough.
+   */
+  priorShownIds?: number[] | null;
 };
 
 export type Intent =
@@ -127,6 +133,8 @@ export type Intent =
   | "identity"
   | "merchant"
   | "complaint"
+  | "smalltalk"
+  | "damaged"
   | "search";
 
 /* ------------------------------- formatting ------------------------------ */
@@ -271,11 +279,20 @@ const GREETING_PREFIX = /^(?:hi|hiya|hello|hey|yo|good (?:morning|afternoon|even
 const GREETING_ONLY_REMAINDER =
   /^(?:there|again|everyone|everybody|all|folks|guys|team|you|y'all|how are you|how's it going|how are things)?[\s.!]*$/;
 const THANKS = /\b(thanks|thank you|thx|cheers|appreciate it)\b/;
+/**
+ * Small talk about the conversation rather than the catalogue. Answered briefly and warmly, then
+ * steered to what the store can do; never with the capability list.
+ */
+const SMALLTALK =
+  /^(?:how are you(?: doing)?|how(?:'s| is) it going|how are things|how(?:'s| is) your day|what(?:'s| is) up|haha+|nice one|ok cool|good stuff|you(?:'re| are) (?:great|awesome|funny))[\s,.!?]*$/;
+
+/** "is the X on sale" is a price question about a product, not a question about coupon codes. */
+const ON_SALE = /\b(?:on sale|sale price|discounted|any deals?|any sales?)\b/;
 /** The thanks peeled off the front, so "thanks, where is my order" can still be read as a request. */
 const THANKS_PREFIX = /^(?:thanks|thank you|thx|cheers|appreciate it)\b[\s,.!]*/;
 /** What is left of a message that is only a thank-you, e.g. "thanks so much", "cheers for that". */
 const THANKS_ONLY_REMAINDER =
-  /^(?:(?:so|very|really) much|a lot|again|so|very|much|for that|for your help|for all your help|for all the help|that helps|that helped|that's great|that is great|that works|buddy|team|then)?[\s.!]*$/;
+  /^(?:(?:so|very|really) much(?: for (?:all )?(?:your|the) help)?|a lot|again|so|very|much|for that|for (?:all )?(?:your|the) help|that helps|that helped|that's great|that is great|that works|buddy|team|then)?[\s.!]*$/;
 const CART = /\b(cart|basket)\b/;
 /**
  * Tracking only when the words point at an order. Bare "track"/"tracking" used to match, which read
@@ -293,7 +310,14 @@ const PRICE_STOCK = /\b(price|priced|cost|costs|how much|in stock|stock|stocked|
  * question must be answered with the real count, where a general "tell me about it" stays concise.
  */
 const STOCK_QUESTION = /\b(in stock|stock|stocked|stock levels|available|availability|inventory|how many)\b/;
-const RECOMMEND = /\b(best|top|recommend|recommended|recommendation|popular|favourite|favorite|highest rated|top rated|suggest)\b/;
+const RECOMMEND = new RegExp(
+  [
+    String.raw`\b(?:best|recommend|recommended|recommendation|popular|favourite|favorite|highest rated|top rated)\b`,
+    // Phrase-level cues only: bare "good" is a modifier in "a good bottle", which stays a search.
+    String.raw`\bwhat(?:'s| is) good\b|\banything good\b|\bwhat do you like\b|\bwhat would you (?:buy|recommend)\b`,
+    String.raw`\bwhich should i (?:get|buy)\b|\bwhat should i (?:get|buy)\b|\bwhat do you suggest\b`,
+  ].join("|"),
+);
 /**
  * Comparative recommendation asks ("which is better for the gym", "what's best for travel").
  *
@@ -304,7 +328,7 @@ const RECOMMEND = /\b(best|top|recommend|recommended|recommendation|popular|favo
 const RECOMMEND_COMPARE = /\b(?:which|what)(?: one)?(?:'s| is)? (?:the )?better\b|\bwhich (?:one )?(?:is|would be) (?:the )?best\b|\bwhat(?:'s| is) best for\b|\bbetter for\b/;
 const COMPARE = /\b(compare|comparison|difference between|versus|vs\.?)\b/;
 const HUMAN =
-  /\b(human|real person|live agent|speak to someone|talk to someone|support team|email support|contact support|complaint|complain|manager)\b/;
+  /\b(human|real person|live agent|an? agent|representative|speak (?:to|with) (?:a |an )?(?:person|someone|somebody|an? (?:agent|human))|talk (?:to|with) (?:a |an )?(?:person|someone|somebody|an? (?:agent|human))|support team|email support|contact support|customer service|complaint|complain|manager)\b/;
 /**
  * Questions about what the assistant is, phrased every way a shopper actually asks them. These must
  * be answered as identity questions rather than handed to the human-handoff branch ("is this a real
@@ -356,6 +380,15 @@ const COMPLAINT = new RegExp(
 );
 
 const ORDER_NUMBER = /\bNW-?\d{4,6}\b/i;
+
+/**
+ * A shopper reporting something wrong with what arrived. This is not a catalogue question and it is
+ * not a meta complaint about the assistant: it needs an apology and the real remedy (photo, prepaid
+ * label, support address). Answered as a search it told an upset customer the shop did not stock
+ * "damaged".
+ */
+const DAMAGE =
+  /\b(?:arrived|arrive|came|comes|turned up|received|got)\b[^.]*\b(?:broken|damaged|faulty|defective|cracked|wrong (?:item|size|colour|color|product))\b|\b(?:broken|damaged|faulty|defective|cracked)\b[^.]*\b(?:arrived|delivery|item|product|order|parcel|package)\b|\b(?:item|product|order|parcel|package)\b[^.]*\b(?:broken|damaged|faulty|defective|cracked|never (?:arrived|turned up)|not arrived)\b/;
 
 /**
  * Phrasing about a past purchase ("what I bought last time", "my last order", "the thing I
@@ -413,8 +446,12 @@ export function detectIntent(message: string): Intent {
     THANKS_ONLY_REMAINDER.test(text.replace(THANKS_PREFIX, "").trim())
   )
     return "thanks";
+  if (SMALLTALK.test(text)) return "smalltalk";
   if (IDENTITY.test(text)) return "identity";
   if (COMPLAINT.test(text)) return "complaint";
+  // Damaged or missing goods are tested before shipping and tracking: "my delivery arrived damaged"
+  // mentions delivery, but the shopper is reporting a problem, not asking about delivery times.
+  if (DAMAGE.test(text)) return "damaged";
   if (HUMAN.test(text)) return "human";
   // Merchant hosting is tested before the shopping intents: "how much does it cost to sell
   // here" contains "cost" but is not a price question. A message that talks about a cart is a
@@ -429,6 +466,9 @@ export function detectIntent(message: string): Intent {
   if (RETURNS.test(text)) return "returns";
   if (ORDER_TRACKING.test(text)) return "order_tracking";
   if (SHIPPING.test(text)) return "shipping";
+  // A product named as being on sale is a price question; coupon questions still reach the
+  // discount answer below.
+  if (ON_SALE.test(text) && !/\b(?:code|coupon|voucher|promo|promotion)\b/.test(text)) return "search";
   if (DISCOUNT.test(text)) return "discount";
   // A comparison is tested before the price intent: "compare the price of X and Y" contains
   // "price", and answering it with one product's price silently drops the other item.
@@ -573,15 +613,15 @@ function currencyOf(symbol: string | undefined, unit: string | undefined): Parse
  */
 export function parseBudget(message: string): ParsedBudget | null {
   const text = message.toLowerCase();
-  const amount = `(?<amount>\\d+(?:\\.\\d{1,2})?|(?:${WORD_NUMBER_PATTERN}))`;
+  const amount = `(?<amount>\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?|(?:${WORD_NUMBER_PATTERN}))`;
   const currency = "(?<currency>[$\u00a3\u20ac])?";
   const patterns = [
     // "under 40 pounds", "budget of $20", "budget 50", "max 30"
     new RegExp(
-      `\\b(?:under|below|less than|cheaper than|up to|within|no more than|budget(?:\\s*of)?|max(?:imum)?)\\b\\s*${currency}\\s*${amount}`,
+      `\\b(?:under|below|less than|cheaper than|up to|within|no more than|budget(?:\\s*of)?|max(?:imum)?)\\b\\s*${currency}\\s*${amount}(?:\\s*(?<unit>dollars?|pounds?|euros?))?`,
     ),
     // "$30 max", "40 euros or less"
-    new RegExp(`${currency}\\s*${amount}\\s*(?:or less|or under|max(?:imum)?|budget)`),
+    new RegExp(`${currency}\\s*${amount}\\s*(?<unit>dollars?|pounds?|euros?)?\\s*(?:or less|or under|max(?:imum)?|budget)`),
     // "45 dollars", "fifty pounds", "around forty euros"
     new RegExp(`${amount}\\s*(?<unit>dollars?|pounds?|euros?)`),
   ];
@@ -589,7 +629,7 @@ export function parseBudget(message: string): ParsedBudget | null {
     const match = text.match(pattern);
     if (!match?.groups) continue;
     const raw = match.groups.amount ?? "";
-    const value = /^\d/.test(raw) ? Number.parseFloat(raw) : wordNumberOf(raw);
+    const value = /^\d/.test(raw) ? Number.parseFloat(raw.replace(/,/g, "")) : wordNumberOf(raw);
     if (value == null || !Number.isFinite(value) || value <= 0) continue;
     return { cents: Math.round(value * 100), currency: currencyOf(match.groups.currency, match.groups.unit) };
   }
@@ -1076,7 +1116,7 @@ export type ConversationContext = {
  * request to go below what was shown.
  */
 const CHEAPER =
-  /^(?:(?:and|so|or|but|what about|how about|what's|what is|anything)\s+)*(?:something\s+|any\s+)?(?:cheaper|more affordable|less expensive|lower budget)\b|^cheaper (?:ones?|options?)\b|^something cheaper\b/;
+  /^(?:(?:and|so|or|but|what about|how about|what's|what is|anything)\s+)*(?:something\s+|any\s+)?(?:cheaper|more affordable|less expensive|lower budget)\b|^cheaper (?:ones?|options?)\b|^something cheaper\b|^(?:do you have|have you got|is there|got)\s+(?:anything|something|any)?\s*(?:cheaper|more affordable|less expensive)\b/;
 
 /**
  * A shopper trying to negotiate the price ("can you do it cheaper for me", "any chance of a
@@ -1523,7 +1563,19 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   // Store identity comes from the stores table, never from the global settings default. With no
   // slug (the master store) this stays exactly what it was: the settings store name.
   const storeName = store.isMaster ? settings.storeName : store.name;
-  const context = buildContext(input.history, products);
+  const context =
+    buildContext(input.history, products) ??
+    (() => {
+      const ids = (input.priorShownIds ?? []).filter((id) => Number.isInteger(id));
+      if (ids.length < 2) return null;
+      const byId = new Map(products.map((product) => [product.id, product]));
+      const shown = ids.flatMap((id) => {
+        const product = byId.get(id);
+        return product ? [product] : [];
+      });
+      if (shown.length < 2) return null;
+      return { keywords: [], category: null, maxPriceCents: null, shown };
+    })();
 
   const empty = (
     reply: string,
@@ -1563,6 +1615,15 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
         },
       );
     }
+  }
+
+  // Small talk gets a short human answer and a steer back to shopping, never the capability list.
+  if (intent === "smalltalk") {
+    return empty(
+      "I'm doing well, thanks for asking. What can I help you find today?",
+      suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"),
+      { actions: [actionsLink("Browse everything", "/products")] },
+    );
   }
 
   // A complaint about the assistant itself is a repair turn, not a failed search. Acknowledge the
@@ -1700,6 +1761,18 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       `${policyText("shipping", "Delivery windows")} Standard shipping is free over ${threshold}, otherwise it's a flat ${dollars(POLICY_FLAT_SHIPPING_CENTS)}. ${policyText("shipping", "Tracking")}`.trim(),
       suggestionsFor("Returns policy", "What's in my cart", "Best rated products"),
       { actions: [actionsLink("Read the shipping policy", "/policies/shipping")] },
+    );
+  }
+
+  // Damaged or missing goods get an apology and the published remedy, not a policy recital.
+  if (intent === "damaged") {
+    return empty(
+      `I'm sorry that happened. Email ${settings.supportEmail} with your order number and a photo, and the team will send a prepaid return label within one business day. ${policyText("returns", "Refund timing")}`.trim(),
+      suggestionsFor("Returns policy", "Shipping details", "Email support"),
+      {
+        actions: [actionsLink("Read the returns policy", "/policies/returns")],
+        handoff: { email: settings.supportEmail, subject: "Damaged or missing item" },
+      },
     );
   }
 
@@ -2044,10 +2117,12 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     return compareAnswer(candidates[0], candidates[1], intent);
   }
 
-  // "Which is cheaper?" right after two products were shown compares those two,
-  // rather than falling back to a fresh catalogue search.
+  // "Which is cheaper?" right after products were shown compares the two cheapest of them rather
+  // than falling back to a fresh catalogue search. Sorting matters: with three shown, comparing
+  // only the first two can name a dearer pair and miss the actual cheapest.
   if (CHEAPER_COMPARE.test(message.toLowerCase()) && context && context.shown.length >= 2) {
-    return compareAnswer(context.shown[0], context.shown[1], intent);
+    const byPrice = [...context.shown].sort((a, b) => a.price - b.price);
+    return compareAnswer(byPrice[0], byPrice[1], intent);
   }
 
   // A bare "yes", "no" or "I don't like those" is a conversational turn, not a product word.

@@ -22,6 +22,31 @@ const REQUEST_TIMEOUT_MS = 30000;
 const TIMEOUT_MESSAGE = "That took longer than expected, so I stopped waiting. Please try again.";
 const PANEL_ID = "asst-panel";
 const MAX_TURNS = 40;
+/** The API refuses bodies over 8 KB, so the transcript sent with a turn is trimmed by size too. */
+const MAX_HISTORY_BYTES = 4000;
+const MAX_HISTORY_TURN_CHARS = 700;
+
+/**
+ * Keep the most recent turns that fit the request budget. The storefront can hold 40 turns, and
+ * sending all of them can exceed the API's body limit, which would fail the whole turn.
+ */
+function trimHistory(history: AssistantHistoryMessage[]): AssistantHistoryMessage[] {
+  const kept: AssistantHistoryMessage[] = [];
+  let bytes = 0;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const turn = history[index];
+    if (!turn) continue;
+    const text =
+      turn.text.length > MAX_HISTORY_TURN_CHARS
+        ? `${turn.text.slice(0, MAX_HISTORY_TURN_CHARS)}…`
+        : turn.text;
+    const size = new TextEncoder().encode(text).length + 24;
+    if (kept.length > 0 && bytes + size > MAX_HISTORY_BYTES) break;
+    kept.push({ role: turn.role, text });
+    bytes += size;
+  }
+  return kept.reverse();
+}
 const MAX_CHARS = 400;
 const COUNTER_FROM = 340;
 const COMPOSER_MAX_HEIGHT = 132;
@@ -969,8 +994,11 @@ export function Assistant() {
       // twice: the request carries it once, as the message, not also as a prior turn.
       const last = transcript[transcript.length - 1];
       const repeated = last !== undefined && last.role === "user" && last.text === message;
-      const history: AssistantHistoryMessage[] = (repeated ? transcript.slice(0, -1) : transcript).map(
-        (turn) => ({ role: turn.role, text: turn.text }),
+      const history: AssistantHistoryMessage[] = trimHistory(
+        (repeated ? transcript.slice(0, -1) : transcript).map((turn) => ({
+          role: turn.role,
+          text: turn.text,
+        })),
       );
 
       pendingRef.current = true;

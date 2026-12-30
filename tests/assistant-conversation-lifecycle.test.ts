@@ -58,7 +58,7 @@ describe("resuming an id-keyed conversation", () => {
     expect(third.shownIds).toEqual([9, 4]);
   });
 
-  it("does not resume an id-keyed conversation once the token owns a cart", () => {
+  it("keeps an id-keyed conversation when the token's first add creates the cart", () => {
     const token = "lifecycle-visitor-02";
     const started = loadOrStartConversation({ cartToken: token, storeId: null });
     saveConversation(started, { shownIds: [2, 5], turnCount: 1 });
@@ -68,17 +68,17 @@ describe("resuming an id-keyed conversation", () => {
     expect(tokenOwnsCart(token)).toBe(true);
 
     const reloaded = loadOrStartConversation({ id: started.id, cartToken: token, storeId: null });
-    expect(reloaded.id).not.toBe(started.id);
+    expect(reloaded.id).toBe(started.id);
     expect(reloaded.cartToken).toBe(token);
-    expect(reloaded.shownIds).toEqual([]);
-    expect(reloaded.turnCount).toBe(0);
+    expect(reloaded.shownIds).toEqual([2, 5]);
+    expect(reloaded.turnCount).toBe(1);
 
-    // The unbound row was not deleted, it is simply no longer claimable by this cart.
+    // The row is bound to the token that presented its own secret id, so the context survives.
     const stored = db()
       .prepare("SELECT cart_token FROM assistant_conversations WHERE id = ?")
       .get(started.id) as { cart_token: string | null } | undefined;
     expect(stored).toBeTruthy();
-    expect(stored!.cart_token).toBeNull();
+    expect(stored!.cart_token).toBe(token);
   });
 
   it("still starts fresh when the store does not match", () => {

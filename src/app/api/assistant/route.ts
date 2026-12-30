@@ -459,7 +459,7 @@ export async function POST(request: Request): Promise<Response> {
     const store = resolveRequestStore(request, payload.store);
     const storeSlug = store.slug || null;
     const storeUnavailable = !store.isMaster && store.status !== "active";
-    const history = parseHistory(payload.history);
+    let history = parseHistory(payload.history);
 
     // Conversation state is authoritative and cart-bound. A failed load never fails the turn:
     // the shopper still gets an answer, just without durable state this time.
@@ -472,6 +472,13 @@ export async function POST(request: Request): Promise<Response> {
       });
     } catch (error) {
       logConversationFailure("load", error);
+    }
+
+    // A follow-up such as "which is cheaper" only means something against the previous turn. The
+    // stored transcript is the authoritative copy, so it stands in when the browser sends no
+    // history, or a trimmed one whose last turn is missing.
+    if (conversation && history.filter((turn) => turn.role === "user").length === 0) {
+      history = conversation.transcript.map((turn) => ({ role: turn.role, text: turn.text }));
     }
 
     let answer: AssistantReply | null = null;
@@ -568,6 +575,7 @@ export async function POST(request: Request): Promise<Response> {
           cartToken: cart.token,
           history,
           storeSlug,
+          priorShownIds: conversation?.shownIds ?? null,
         });
       }
 

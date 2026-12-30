@@ -16,6 +16,7 @@
  *   write always returns the cart read back from the database, never the intended state.
  * - Product payloads are sanitised: no cost, supplier, margin or internal notes ever leave here.
  */
+import { createHash } from "node:crypto";
 import type { Product, Store } from "./types";
 import { db } from "./db";
 import { getOrderByNumber, getProductBySlug } from "./queries";
@@ -441,11 +442,25 @@ function getMasterProduct(slug: string): Product | null {
 const IDEMPOTENCY_PREFIX = "tool_idempotency";
 const IDENTITY_RE = /^[A-Za-z0-9:_-]{1,120}$/;
 
-function idempotencyKeyFor(tool: ToolName, context: ToolContext): string | null {
+/**
+ * The fingerprint of the arguments is part of the key. Without it, two different adds in one
+ * planner round share a turn key, and the second silently replays the first result while reporting
+ * success: the item is never added and the shopper is told it was.
+ */
+function argsFingerprint(args: unknown): string {
+  const canonical = JSON.stringify(args, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+      : value,
+  );
+  return createHash("sha256").update(canonical ?? "null").digest("hex").slice(0, 16);
+}
+
+function idempotencyKeyFor(tool: ToolName, context: ToolContext, args: unknown): string | null {
   const conversation = typeof context.conversationId === "string" ? context.conversationId.trim() : "";
   const key = typeof context.idempotencyKey === "string" ? context.idempotencyKey.trim() : "";
   if (!IDENTITY_RE.test(conversation) || !IDENTITY_RE.test(key)) return null;
-  return `${IDEMPOTENCY_PREFIX}:${conversation}:${tool}:${key}`;
+  return `${IDEMPOTENCY_PREFIX}:${conversation}:${tool}:${key}:${argsFingerprint(args)}`;
 }
 
 function readIdempotentResult(storeKey: string): ToolResult | null {
@@ -974,7 +989,7 @@ export async function executeTool(name: string, args: unknown, context: ToolCont
     // A retried write with the same key returns the original confirmed result, never a second write.
     let idempotencyKey: string | null = null;
     if (WRITE_TOOLS.has(tool)) {
-      const key = idempotencyKeyFor(tool, safeContext);
+      const key = idempotencyKeyFor(tool, safeContext, validation.args);
       if (key) {
         const replayed = readIdempotentResult(key);
         if (replayed) return replayed;

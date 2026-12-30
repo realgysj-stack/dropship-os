@@ -44,6 +44,7 @@ const tokens = {
   remove: "tools-cart-remove-0001",
   removeKeyed: "tools-cart-remove-keyed",
   readback: "tools-cart-readback-001",
+  twoAdds: "tools-cart-two-adds-001",
 };
 
 /** Every key in a payload, so a leak like `costCents` or `supplierName` cannot hide. */
@@ -416,6 +417,26 @@ describe("cart reads and writes", () => {
     // The replay never touched the cart a second time, so the new add produced a new line.
     expect(fresh.ok).toBe(true);
     expect(fresh.data.cart.lines.length).toBe(1);
+  });
+
+  it("does not replay one add as the answer to a different add in the same turn", async () => {
+    // One turn can contain two adds with the same conversation and turn key. The key includes the
+    // arguments, so the second add is a real write instead of a replay of the first.
+    const context = {
+      cartToken: tokens.twoAdds,
+      conversationId: "conversation-two-adds",
+      idempotencyKey: "turn-shared-key",
+    };
+
+    const first = asResult(await executeTool("add_to_cart", { productId: twoProductIds[0], qty: 1 }, context));
+    expect(first.ok).toBe(true);
+    const second = asResult(await executeTool("add_to_cart", { productId: twoProductIds[1], qty: 1 }, context));
+    expect(second.ok).toBe(true);
+
+    const cart = asResult(await executeTool("get_cart", {}, { cartToken: tokens.twoAdds }));
+    const ids = cart.data.cart.lines.map((line: { productId: number }) => line.productId);
+    expect(ids).toContain(twoProductIds[0]);
+    expect(ids).toContain(twoProductIds[1]);
   });
 });
 

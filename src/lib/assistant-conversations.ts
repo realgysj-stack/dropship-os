@@ -228,23 +228,29 @@ export function loadOrStartConversation(input: {
       .get(id, cartToken, storeId) as Row | undefined;
     if (row) return mapRow(row);
 
-    // The request token is unbound as well when no cart row exists for it in this store, which
-    // is exactly the situation an id-keyed conversation was created in. Only then may an
-    // id-keyed row answer it; a token that resolves to a real cart must never claim one, or two
-    // different carts would share a conversation.
+    // A conversation opened before the shopper's first add is stored with no cart token, because
+    // the cart row does not exist yet. Once that add creates the cart, the row is bound to the
+    // token that presents its own secret id, so the transcript and the shown products survive the
+    // first add instead of resetting. Binding is exclusive, so two carts never share a conversation.
     if (cartToken != null) {
-      const tokenOwnsCart =
-        database
-          .prepare("SELECT 1 FROM carts WHERE token = ? AND store_id IS ?")
-          .get(cartToken, storeId) !== undefined;
-      if (!tokenOwnsCart) {
-        const unbound = database
-          .prepare(
-            `SELECT * FROM assistant_conversations
-             WHERE id = ? AND cart_token IS NULL AND store_id IS ? AND expires_at > datetime('now')`,
-          )
-          .get(id, storeId) as Row | undefined;
-        if (unbound) return mapRow(unbound);
+      const unbound = database
+        .prepare(
+          `SELECT * FROM assistant_conversations
+           WHERE id = ? AND cart_token IS NULL AND store_id IS ? AND expires_at > datetime('now')`,
+        )
+        .get(id, storeId) as Row | undefined;
+      if (unbound) {
+        const tokenOwnsCart =
+          database
+            .prepare("SELECT 1 FROM carts WHERE token = ? AND store_id IS ?")
+            .get(cartToken, storeId) !== undefined;
+        if (tokenOwnsCart) {
+          database
+            .prepare("UPDATE assistant_conversations SET cart_token = ? WHERE id = ?")
+            .run(cartToken, id);
+          return mapRow({ ...unbound, cart_token: cartToken } as Row);
+        }
+        return mapRow(unbound);
       }
     }
   }
