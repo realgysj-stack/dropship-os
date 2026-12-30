@@ -4,58 +4,78 @@ import { useAsyncData } from "../lib/use-async-data";
 import { ProductCard } from "../components/ProductCard";
 import { ErrorNotice, Price, ProductGridSkeleton, Skeleton } from "../components/ui";
 
-const values = [
+const trust = [
   { title: "Free shipping over $75", body: "Flat $6.95 below that, tracked the whole way." },
   { title: "30-day returns", body: "Unworn and unopened, refunded in full." },
   { title: "Ships within 24h", body: "From the warehouse closest to you." },
   { title: "Vetted suppliers", body: "Sampled, used, then re-ordered before listing." },
 ];
 
+const builderSteps = [
+  {
+    title: "Name your shop",
+    body: "A name, an email, a password. The shop address is made from the name you choose.",
+  },
+  {
+    title: "Pay the licence once",
+    body: "One small one-off fee opens the doors. There is no subscription and no monthly rent.",
+  },
+  {
+    title: "Shelve and share",
+    body: "Pick pieces from the catalogue, set your own prices, then hand out a single link.",
+  },
+];
+
 export function HomePage() {
   const catalogue = useAsyncData((signal) => listProducts({ sort: "featured", signal }), []);
   const products = catalogue.data?.products ?? [];
-  const categories = catalogue.data?.categories ?? [];
   const hero = products[0] ?? null;
   const featured = products.slice(0, 4);
 
   return (
     <div className="home">
-      <section className="hero">
-        <div className="shell hero-grid">
+      <section className="home-hero">
+        <div className="shell home-hero-grid">
           <div className="hero-copy">
             <p className="eyebrow">Elberto — stories you can wear</p>
+            <p className="tagline hero-tagline">Small runs, worn loudly.</p>
             <h1 className="hero-title">
-              Wear the
-              <br />
-              story.
+              <span className="hero-title-line">Wear the</span>
+              <span className="hero-title-line hero-title-accent">story.</span>
             </h1>
             <p className="hero-lede">
-              Small-run gear and wearables from the Elberto universe: made to be used, shipped tracked,
-              and priced without the theatre.
+              Small-run gear and wearables from the Elberto universe: made to be used, shipped tracked, and priced
+              without the theatre.
             </p>
             <div className="hero-actions">
               <Link to="/products" className="btn btn-solid btn-lg">
                 Shop the drop
               </Link>
-              <Link to="/policies/sourcing" className="btn btn-quiet btn-lg">
+              <Link to="/policies/sourcing" className="text-link text-link-block">
                 How it is made
               </Link>
             </div>
-            <p className="hero-foot">Free shipping over $75 · 30-day returns · Tracked delivery</p>
           </div>
 
           <div className="hero-visual">
             {catalogue.status === "loading" && !hero ? (
-              <div className="hero-frame">
+              <div className="hero-poster" aria-hidden="true">
                 <Skeleton className="skeleton-hero" />
               </div>
             ) : hero ? (
-              <figure className="hero-frame">
-                <img src={hero.hero} alt={hero.title} width={900} height={1100} fetchPriority="high" decoding="async" />
-                <figcaption className="hero-caption">
+              <figure className="hero-poster">
+                <img
+                  src={hero.hero}
+                  alt={hero.title}
+                  width={900}
+                  height={1125}
+                  fetchPriority="high"
+                  decoding="async"
+                />
+                <figcaption className="hero-poster-caption">
                   <span>
-                    <span className="hero-caption-title">{hero.title}</span>
-                    <span className="hero-caption-sub">{hero.subtitle}</span>
+                    <span className="hero-poster-title">{hero.title}</span>
+                    <span className="hero-poster-sub">{hero.subtitle}</span>
                   </span>
                   <Link to={`/products/${hero.slug}`} className="btn btn-outline btn-sm">
                     View
@@ -63,25 +83,35 @@ export function HomePage() {
                 </figcaption>
               </figure>
             ) : (
-              <div className="hero-frame hero-frame-empty">
-                <p>Catalogue preview unavailable right now.</p>
-                <Link to="/products" className="btn btn-outline btn-sm">
-                  Browse products
-                </Link>
+              <div className="hero-poster">
+                <span className="hero-poster-art" aria-hidden="true">
+                  <span className="hero-poster-glyph">E</span>
+                </span>
+                <span className="hero-poster-empty">
+                  Catalogue preview is unavailable right now.
+                  <Link to="/products" className="btn btn-outline btn-sm">
+                    Browse products
+                  </Link>
+                </span>
               </div>
             )}
           </div>
         </div>
       </section>
 
-      <section className="values" aria-label="Why shop with us">
-        <div className="shell values-grid">
-          {values.map((value) => (
-            <div className="value" key={value.title}>
-              <p className="value-title">{value.title}</p>
-              <p className="value-body">{value.body}</p>
-            </div>
-          ))}
+      <section className="trust-strip" aria-label="Why shop with us">
+        <div className="shell">
+          <ul className="trust-list">
+            {trust.map((item) => (
+              <li className="trust-item" key={item.title}>
+                <span className="trust-mark" aria-hidden="true" />
+                <span>
+                  <span className="trust-title">{item.title}</span>
+                  <span className="trust-body">{item.body}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
@@ -120,28 +150,6 @@ export function HomePage() {
         </div>
       </section>
 
-      {categories.length > 0 ? (
-        <section className="section section-tight">
-          <div className="shell">
-            <div className="section-head">
-              <h2 className="section-title">Shop by room and ritual</h2>
-            </div>
-            <ul className="category-list">
-              {categories.map((category) => (
-                <li key={category.name}>
-                  <Link to={`/products?category=${encodeURIComponent(category.name)}`} className="category-tile">
-                    <span className="category-name">{category.name}</span>
-                    <span className="category-count">
-                      {category.count} {category.count === 1 ? "piece" : "pieces"}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      ) : null}
-
       <section className="section">
         <div className="shell editorial">
           <div className="editorial-copy">
@@ -167,6 +175,40 @@ export function HomePage() {
               </Link>
             </div>
           ) : null}
+        </div>
+      </section>
+
+      <section className="builder" aria-labelledby="builder-title">
+        <div className="shell">
+          <div className="builder-head">
+            <p className="eyebrow builder-eyebrow">Open your own shop</p>
+            <h2 className="builder-title" id="builder-title">
+              Your shop. Our shelf.
+            </h2>
+            <p className="builder-lede">
+              Name it, pay one licence, and sell the Elberto catalogue from your own quiet corner of the internet. No
+              theme to fight, no stock to hold, no monthly rent.
+            </p>
+          </div>
+
+          <ol className="builder-steps">
+            {builderSteps.map((step, index) => (
+              <li className="step-card" key={step.title}>
+                <span className="step-index" aria-hidden="true">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <p className="step-title">{step.title}</p>
+                <p className="step-body">{step.body}</p>
+              </li>
+            ))}
+          </ol>
+
+          <div className="builder-cta">
+            <Link to="/sell" className="btn btn-solid btn-lg">
+              Open a shop
+            </Link>
+            <span className="builder-note">One licence. No monthly rent. Your own prices.</span>
+          </div>
         </div>
       </section>
     </div>

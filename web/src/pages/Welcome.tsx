@@ -5,8 +5,8 @@ import { useAsyncData } from "../lib/use-async-data";
 import { Skeleton } from "../components/ui";
 
 /**
- * The page a merchant lands on straight after paying. It is deliberately a welcome,
- * not a form: the shop already exists, so it only points at the three next moves.
+ * The page a merchant lands on straight after paying. The shop already exists, so
+ * this is a confirmation, not a form: one clear next step and the shop address.
  */
 export function WelcomePage() {
   const params = useSearchParams();
@@ -47,14 +47,21 @@ export function WelcomePage() {
   return (
     <div className="page welcome-page">
       <section className="shell welcome-shell">
-        <p className="eyebrow">Welcome to the shelf</p>
-        <h1 className="welcome-title">
-          You&rsquo;re in{name ? `, ${name}` : ""}.
-        </h1>
+        <span className="welcome-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" focusable="false">
+            <path
+              d="M3.2 8.2l4.6 3.2L12 4.8l4.2 6.6 4.6-3.2-1.5 9.1a1.6 1.6 0 0 1-1.6 1.3H6.3a1.6 1.6 0 0 1-1.6-1.3z"
+              fill="currentColor"
+            />
+            <circle cx="12" cy="16.4" r="1.15" fill="var(--bg)" />
+          </svg>
+        </span>
+        <p className="eyebrow">Shop open</p>
+        <h1 className="welcome-title">You&rsquo;re in{name ? `, ${name}` : ""}.</h1>
         <p className="welcome-lede">
           {failed
-            ? "Your licence is paid and your shop is open — we just couldn't load its address from this link. Everything below still works."
-            : "Your licence is paid, your shop is open, and your workshop is waiting. Nothing else is required today — these three things can happen whenever you like."}
+            ? "Your licence is paid and your shop is open. We just couldn't load its address from this link; everything below still works."
+            : "Licence paid. Your shop is live, your workshop is waiting, and nothing else is required today."}
         </p>
 
         <div className="welcome-card">
@@ -76,61 +83,36 @@ export function WelcomePage() {
             )}
           </div>
 
-          <ol className="welcome-steps">
-            <li>
-              <span className="sell-step-mark">01</span>
-              <div>
-                <p className="welcome-step-title">Shelve something</p>
-                <p className="welcome-step-body">
-                  Pick a few pieces from the catalogue and set your own price. Two minutes, honestly.
-                </p>
-                <Link to="/merchant" className="text-link">
-                  Open the workshop
-                </Link>
-              </div>
-            </li>
-            <li>
-              <span className="sell-step-mark">02</span>
-              <div>
-                <p className="welcome-step-title">Read your room</p>
-                <p className="welcome-step-body">
-                  Sales, best sellers and orders live in your private workshop. Nobody at Elberto can open it.
-                </p>
-                <Link to="/merchant" className="text-link">
-                  See your numbers
-                </Link>
-              </div>
-            </li>
-            <li>
-              <span className="sell-step-mark">03</span>
-              <div>
-                <p className="welcome-step-title">Hand out the address</p>
-                <p className="welcome-step-body">One link is the whole shop. Send it to the people who get it.</p>
-                <div className="welcome-actions">
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={copyLink}
-                    disabled={!shopUrl || failed}
-                  >
-                    {copied ? "Copied" : "Copy shop link"}
-                  </button>
-                  {shopUrl && !failed ? (
-                    <a href={shopUrl} className="text-link" target="_blank" rel="noreferrer">
-                      Preview
-                    </a>
-                  ) : null}
-                  <span role="status" aria-live="polite" className="welcome-copy-status">
-                    {copyFailed ? "Copying isn't available in this browser. Open your workshop to get the shop link." : ""}
-                  </span>
-                </div>
-              </div>
-            </li>
-          </ol>
+          <div className="welcome-next">
+            <Link to="/merchant" className="btn btn-solid btn-lg welcome-primary">
+              Open your workshop
+            </Link>
+            <div className="welcome-secondary">
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                onClick={copyLink}
+                disabled={!shopUrl || failed}
+              >
+                {copied ? "Copied" : "Copy shop link"}
+              </button>
+              {shopUrl && !failed ? (
+                <a href={shopUrl} className="text-link" target="_blank" rel="noreferrer">
+                  Preview the shop
+                </a>
+              ) : null}
+            </div>
+            <span role="status" aria-live="polite" className="welcome-copy-status">
+              {copyFailed ? "Copying isn't available in this browser. Open your workshop to get the shop link." : ""}
+            </span>
+          </div>
         </div>
 
         <p className="welcome-foot">
-          That is everything. <Link to="/merchant" className="text-link">Go to your workshop</Link>
+          Your shop address is the only thing left to share.{" "}
+          <Link to="/merchant" className="text-link">
+            Shelve your first piece
+          </Link>
         </p>
       </section>
     </div>

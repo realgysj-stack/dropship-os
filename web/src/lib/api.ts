@@ -349,6 +349,16 @@ export function merchantLogin(email: string, password: string): Promise<Merchant
   return request<MerchantSessionResult>("/api/merchants/session", { method: "POST", body: { email, password } });
 }
 
+export type MerchantIdTokenSessionInput = { idToken: string; storeName?: string; name?: string };
+
+/**
+ * Trades a Firebase ID token for a merchant session. The server verifies the token; the
+ * builder's password never leaves Firebase. Returns the same shape as `merchantLogin`.
+ */
+export function merchantSessionWithIdToken(input: MerchantIdTokenSessionInput): Promise<MerchantSessionResult> {
+  return request<MerchantSessionResult>("/api/merchants/session", { method: "POST", body: input });
+}
+
 export function merchantLogout(token: string): Promise<void> {
   return request<void>("/api/merchants/session", { method: "DELETE", authToken: token });
 }

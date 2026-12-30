@@ -312,6 +312,67 @@ export function loginMerchant(email: string, password: string): Result<{ token: 
   return { ok: true, value: { token: issueSession(n(row.id)), store: toMerchantStore(store) } };
 }
 
+/* ------------------------- verified (Firebase) sign-in ---------------------- */
+
+/**
+ * A shop name for a merchant whose email a token issuer has already proved. The caller's
+ * suggested name wins, then the display name on the token, then the email's local part, so
+ * the shop always opens with something a human can recognise.
+ */
+function storeNameForVerifiedSignIn(email: string, name?: string, storeName?: string): string {
+  const usable = (value: string | undefined): string => {
+    const clean = (value ?? "").trim().replace(/\s+/g, " ");
+    return clean.length >= 2 && clean.length <= 60 ? clean : "";
+  };
+  const given = usable(storeName);
+  if (given) return given;
+  const display = usable(name);
+  if (display) return display;
+  const local = (email.split("@")[0] ?? "").replace(/[._-]+/g, " ").trim();
+  return usable(local) || "My Shop";
+}
+
+/** Issue a session for an existing merchant row, or explain why the shop is unusable. */
+function openVerifiedSession(merchantId: number, storeId: number): Result<{ token: string; store: MerchantStore }> {
+  const store = getStoreById(storeId);
+  if (!store) return { ok: false, error: "Your shop is missing. Contact support." };
+  return { ok: true, value: { token: issueSession(merchantId), store: toMerchantStore(store) } };
+}
+
+/**
+ * Sign a merchant in on an email that an ID token has already proved, opening a shop on the
+ * first visit. The email is the only identity input: it is never taken from the request body,
+ * and a brand-new account gets a random password nobody knows, so the account can only ever
+ * be reached through a verified sign-in. Returns exactly what `loginMerchant` returns.
+ */
+export function signInWithVerifiedEmail(input: {
+  email: string;
+  name?: string;
+  storeName?: string;
+}): Result<{ token: string; store: MerchantStore }> {
+  const email = input.email.trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: "We couldn't verify that sign-in." };
+
+  const existing = db().prepare("SELECT id, store_id FROM merchant_accounts WHERE email = ?").get(email) as Row | undefined;
+  if (existing) return openVerifiedSession(n(existing.id), n(existing.store_id));
+
+  const created = signupMerchant({
+    storeName: storeNameForVerifiedSignIn(email, input.name, input.storeName),
+    email,
+    // Random and discarded: this account is reachable only through a verified token, so there
+    // is no password for anyone to guess, leak or reset.
+    password: randomToken(32),
+    name: input.name ?? "",
+  });
+  if (created.ok) return { ok: true, value: { token: created.value.token, store: created.value.store } };
+
+  // Two first-time sign-ins can race between the lookup and the insert. Whoever lost the race
+  // finds the winner's account and signs into it instead of failing.
+  const raced = db().prepare("SELECT id, store_id FROM merchant_accounts WHERE email = ?").get(email) as Row | undefined;
+  if (raced) return openVerifiedSession(n(raced.id), n(raced.store_id));
+  return { ok: false, error: "We couldn't create your shop. Please try again." };
+}
+
 /* --------------------------------- licence --------------------------------- */
 
 function mapLicence(row: Row | undefined, feeFallback: number): Licence {

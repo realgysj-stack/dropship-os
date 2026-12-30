@@ -11,4 +11,4 @@ export const STORE_WORDMARK = "Elberto";
 export const STORE_TAGLINE = "Wear the story.";
 export const STORE_DESCRIPTION =
   "Elberto Store is a black-and-crimson label for small-run gear and wearables, built around the Elberto stories.";
-export const BRAND_THEME_COLOR = "#0b0b0c";
+export const BRAND_THEME_COLOR = "#0b0b0e";

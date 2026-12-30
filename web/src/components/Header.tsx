@@ -29,6 +29,10 @@ export function Header() {
       <div className="masthead">
         <div className="shell masthead-inner">
           <Link to="/" className="wordmark" aria-label={`${STORE_NAME}, home`}>
+            <svg className="wordmark-crown" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M3.2 8.2l4.6 3.2L12 4.8l4.2 6.6 4.6-3.2-1.5 9.1a1.6 1.6 0 0 1-1.6 1.3H6.3a1.6 1.6 0 0 1-1.6-1.3z" fill="currentColor" />
+              <circle cx="12" cy="16.4" r="1.15" fill="var(--bg)" />
+            </svg>
             Elberto<span className="wordmark-dot">.</span>
           </Link>
 

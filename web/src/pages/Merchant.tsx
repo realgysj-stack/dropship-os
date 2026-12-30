@@ -141,6 +141,7 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
   const [state, setState] = useState<LoadState>({ status: "loading", data: null, error: "" });
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
+  const [view, setView] = useState<WorkshopView>("today");
 
   const load = useCallback(
     async (quiet = false) => {
@@ -253,161 +254,347 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
   const unpaid = licence.status !== "paid";
   const maxDaily = Math.max(...analytics.daily.map((day) => day.revenueCents), 1);
 
-  return (
-    <div className="page merchant-page">
-      <section className="shell merchant-shell">
-        <header className="merchant-head">
-          <div>
-            <p className="eyebrow">Your workshop</p>
-            <h1 className="merchant-title">{store.name}</h1>
-            <p className="merchant-sub">
-              {licence.status === "paid" ? "Licence paid · shop open" : "Licence unpaid · shop closed"} ·{" "}
-              <span className="merchant-slug">?store={store.slug}</span>
-            </p>
-          </div>
-          <div className="merchant-actions">
-            <a
-              href={`${BASE_PATH}/?store=${encodeURIComponent(store.slug)}`}
-              className="btn btn-outline btn-sm"
-              target="_blank"
-              rel="noreferrer"
-            >
-              View shop
+  const paid = licence.status === "paid";
+  const shareHref = `${BASE_PATH}/?store=${encodeURIComponent(store.slug)}`;
+
+  const nextAction = unpaid
+    ? {
+        eyebrow: "Step one",
+        title: "Pay the licence to open the shop",
+        body: `The licence is ${money(licence.feeCents)}, once. Until it is paid the shop is hidden and cannot sell.`,
+        action: (
+          <button type="button" className="btn btn-solid btn-lg" onClick={payLicence} disabled={busy === "licence"}>
+            {busy === "licence" ? "Opening…" : `Pay ${money(licence.feeCents)}`}
+          </button>
+        ),
+      }
+    : listings.length === 0
+      ? {
+          eyebrow: "Step one",
+          title: "Put your first piece on the shelf",
+          body: "Choose something from the catalogue and set the price your customers pay. That is what turns a link into a shop.",
+          action: (
+            <button type="button" className="btn btn-solid btn-lg" onClick={() => setView("shelf")}>
+              Choose a product
+            </button>
+          ),
+        }
+      : {
+          eyebrow: "Shop is open",
+          title: "Send the link out",
+          body: "One link is the whole shop. Share it with the people who get it, and orders land in this workshop.",
+          action: (
+            <a href={shareHref} className="btn btn-solid btn-lg" target="_blank" rel="noreferrer">
+              View your shop
             </a>
-            <button type="button" className="btn btn-quiet btn-sm" onClick={signOut}>
-              Sign out
+          ),
+        };
+
+  return (
+    <div className="page merchant-page workshop-page">
+      <div className="workshop">
+        <aside className="workshop-rail" aria-label="Workshop">
+          <p className="rail-brand">
+            <IconCrown />
+            <span>Elberto</span>
+          </p>
+          <nav className="rail-nav" aria-label="Workshop sections">
+            <button
+              type="button"
+              className={`rail-btn${view === "today" ? " is-active" : ""}`}
+              aria-current={view === "today" ? "true" : undefined}
+              onClick={() => setView("today")}
+            >
+              <IconToday />
+              <span>Today</span>
+            </button>
+            <button
+              type="button"
+              className={`rail-btn${view === "orders" ? " is-active" : ""}`}
+              aria-current={view === "orders" ? "true" : undefined}
+              onClick={() => setView("orders")}
+            >
+              <IconOrders />
+              <span>Orders</span>
+            </button>
+            <button
+              type="button"
+              className={`rail-btn${view === "shelf" ? " is-active" : ""}`}
+              aria-current={view === "shelf" ? "true" : undefined}
+              onClick={() => setView("shelf")}
+            >
+              <IconShelf />
+              <span>Shelf</span>
+              {listings.length > 0 ? <span className="rail-btn-count">{listings.length}</span> : null}
+            </button>
+          </nav>
+          <div className="rail-foot">
+            <button type="button" className="rail-btn" onClick={signOut}>
+              <IconSignOut />
+              <span>Sign out</span>
             </button>
           </div>
-        </header>
+        </aside>
 
-        {unpaid ? (
-          <div className="merchant-banner" role="status">
+        <section className="workshop-canvas" aria-labelledby="workshop-title">
+          <header className="canvas-head">
             <div>
-              <p className="merchant-banner-title">One payment opens the shop</p>
-              <p className="merchant-banner-body">
-                The licence is {money(licence.feeCents)}, once. Until it is paid the shop is hidden and cannot sell.
+              <p className="eyebrow">Your workshop</p>
+              <h1 className="canvas-title" id="workshop-title">
+                {store.name}
+              </h1>
+              <p className="canvas-sub">
+                {paid ? "Licence paid · shop open" : "Licence unpaid · shop closed"} ·{" "}
+                <span className="merchant-slug">?store={store.slug}</span>
               </p>
             </div>
-            <button type="button" className="btn btn-solid" onClick={payLicence} disabled={busy === "licence"}>
-              {busy === "licence" ? "Opening…" : `Pay ${money(licence.feeCents)}`}
-            </button>
-          </div>
-        ) : null}
-
-        {notice ? (
-          <p className="merchant-notice" role="alert">
-            {notice}
-          </p>
-        ) : null}
-
-        <div className="stat-grid">
-          <Stat label="Revenue" value={money(analytics.revenueCents)} hint={`${analytics.orders} paid orders`} />
-          <Stat label="Average order" value={money(analytics.averageOrderCents)} hint={`${analytics.units} items sold`} />
-          <Stat
-            label="Last 30 days"
-            value={money(analytics.last30RevenueCents)}
-            hint={`${analytics.last30Orders} orders`}
-          />
-          <Stat label="On your shelf" value={String(listings.length)} hint={plural(listings.length, "product", "products")} />
-        </div>
-
-        <div className="merchant-grid">
-          <section className="merchant-card merchant-chart">
-            <h2 className="merchant-card-title">Fourteen days</h2>
-            <p className="merchant-card-note">Daily revenue, quietly counted.</p>
-            <div className="bar-chart" role="img" aria-label="Revenue for the last fourteen days">
-              {analytics.daily.map((day) => (
-                <div className="bar" key={day.day}>
-                  <span
-                    className="bar-fill"
-                    style={{ height: `${Math.max(2, (day.revenueCents / maxDaily) * 100)}%` }}
-                    title={`${day.day}: ${money(day.revenueCents)}`}
-                  />
-                </div>
-              ))}
+            <div className="canvas-actions">
+              <a href={shareHref} className="btn btn-outline btn-sm" target="_blank" rel="noreferrer">
+                View shop
+              </a>
             </div>
-            <div className="bar-legend">
-              <span>{analytics.daily[0]?.day}</span>
-              <span>{analytics.daily[analytics.daily.length - 1]?.day}</span>
-            </div>
-          </section>
+          </header>
 
-          <section className="merchant-card">
-            <h2 className="merchant-card-title">Best sellers</h2>
-            {analytics.topProducts.length ? (
-              <ul className="merchant-list">
-                {analytics.topProducts.map((product) => (
-                  <li key={`${product.productId ?? "x"}-${product.title}`}>
-                    <span>{product.title}</span>
-                    <span className="merchant-list-meta">
-                      {product.units} sold · {money(product.revenueCents)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="merchant-empty">Nothing sold yet. Shelve a product and send the link out.</p>
-            )}
-          </section>
-
-          <section className="merchant-card">
-            <h2 className="merchant-card-title">Recent orders</h2>
-            {analytics.recentOrders.length ? (
-              <ul className="merchant-list">
-                {analytics.recentOrders.map((order) => (
-                  <li key={order.number}>
-                    <span>
-                      {order.number}
-                      <span className="merchant-list-sub">{order.customerName}</span>
-                    </span>
-                    <span className="merchant-list-meta">
-                      {money(order.totalCents)} · {order.status}
-                      <span className="merchant-list-sub">{formatDate(order.createdAt)}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="merchant-empty">No orders yet.</p>
-            )}
-          </section>
-        </div>
-
-        <section className="merchant-card merchant-shelf">
-          <div className="merchant-card-head">
-            <div>
-              <h2 className="merchant-card-title">Your shelf</h2>
-              <p className="merchant-card-note">Catalogue pieces you sell, at the price you chose.</p>
-            </div>
-          </div>
-
-          {listings.length ? (
-            <ul className="shelf-list">
-              {listings.map((listing) => (
-                <ListingRow
-                  key={listing.id}
-                  listing={listing}
-                  busy={busy === `listing-${listing.id}`}
-                  onSave={(patch) => saveListing(listing, patch)}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="merchant-empty">
-              {unpaid ? "Pay the licence, then choose what to sell." : "Shelf is empty. Add something from the catalogue below."}
+          {notice ? (
+            <p className="workshop-notice" role="alert">
+              {notice}
             </p>
-          )}
-
-          {licence.status === "paid" ? (
-            <AddListing
-              items={catalogue.filter((item) => !item.listing)}
-              busy={Boolean(busy.startsWith("add-"))}
-              onAdd={addListing}
-            />
           ) : null}
+
+          {view === "today" ? (
+            <>
+              <div className="next-action">
+                <div className="next-action-copy">
+                  <p className="eyebrow">{nextAction.eyebrow}</p>
+                  <h2 className="next-action-title">{nextAction.title}</h2>
+                  <p className="next-action-body">{nextAction.body}</p>
+                </div>
+                {nextAction.action}
+              </div>
+
+              <div className="stat-grid">
+                <Stat label="Revenue" value={money(analytics.revenueCents)} hint={`${analytics.orders} paid orders`} />
+                <Stat
+                  label="Average order"
+                  value={money(analytics.averageOrderCents)}
+                  hint={`${analytics.units} items sold`}
+                />
+                <Stat
+                  label="Last 30 days"
+                  value={money(analytics.last30RevenueCents)}
+                  hint={`${analytics.last30Orders} orders`}
+                />
+                <Stat label="On your shelf" value={String(listings.length)} hint={plural(listings.length, "product", "products")} />
+              </div>
+
+              <div className="view-stack">
+                <section className="merchant-card merchant-chart">
+                  <h2 className="merchant-card-title">Fourteen days</h2>
+                  <p className="merchant-card-note">Daily revenue, quietly counted.</p>
+                  <div className="bar-chart" role="img" aria-label="Revenue for the last fourteen days">
+                    {analytics.daily.map((day) => (
+                      <div className="bar" key={day.day}>
+                        <span
+                          className="bar-fill"
+                          style={{ height: `${Math.max(2, (day.revenueCents / maxDaily) * 100)}%` }}
+                          title={`${day.day}: ${money(day.revenueCents)}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="bar-legend">
+                    <span>{analytics.daily[0]?.day}</span>
+                    <span>{analytics.daily[analytics.daily.length - 1]?.day}</span>
+                  </div>
+                </section>
+              </div>
+            </>
+          ) : view === "orders" ? (
+            <div className="view-stack">
+              <section className="merchant-card">
+                <h2 className="merchant-card-title">Best sellers</h2>
+                {analytics.topProducts.length ? (
+                  <ul className="merchant-list">
+                    {analytics.topProducts.map((product) => (
+                      <li key={`${product.productId ?? "x"}-${product.title}`}>
+                        <span>{product.title}</span>
+                        <span className="merchant-list-meta">
+                          {product.units} sold · {money(product.revenueCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="merchant-empty">Nothing sold yet. Shelve a product and send the link out.</p>
+                )}
+              </section>
+
+              <section className="merchant-card">
+                <h2 className="merchant-card-title">Recent orders</h2>
+                {analytics.recentOrders.length ? (
+                  <ul className="merchant-list">
+                    {analytics.recentOrders.map((order) => (
+                      <li key={order.number}>
+                        <span>
+                          {order.number}
+                          <span className="merchant-list-sub">{order.customerName}</span>
+                        </span>
+                        <span className="merchant-list-meta">
+                          {money(order.totalCents)} · {order.status}
+                          <span className="merchant-list-sub">{formatDate(order.createdAt)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="merchant-empty">No orders yet.</p>
+                )}
+              </section>
+            </div>
+          ) : (
+            <section className="merchant-card merchant-shelf">
+              <div className="merchant-card-head">
+                <div>
+                  <h2 className="merchant-card-title">Your shelf</h2>
+                  <p className="merchant-card-note">Catalogue pieces you sell, at the price you chose.</p>
+                </div>
+              </div>
+
+              {listings.length ? (
+                <ul className="shelf-list">
+                  {listings.map((listing) => (
+                    <ListingRow
+                      key={listing.id}
+                      listing={listing}
+                      busy={busy === `listing-${listing.id}`}
+                      onSave={(patch) => saveListing(listing, patch)}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <p className="merchant-empty">
+                  {unpaid
+                    ? "Pay the licence, then choose what to sell."
+                    : "Shelf is empty. Add something from the catalogue below."}
+                </p>
+              )}
+
+              {paid ? (
+                <AddListing
+                  items={catalogue.filter((item) => !item.listing)}
+                  busy={Boolean(busy.startsWith("add-"))}
+                  onAdd={addListing}
+                />
+              ) : null}
+            </section>
+          )}
         </section>
-      </section>
+
+        <aside className="workshop-panel" aria-label="Shop settings">
+          <div className="panel-card">
+            <p className="panel-title">Licence</p>
+            <p className="panel-body">
+              <span className={`panel-status${paid ? " is-live" : ""}`}>{paid ? "Live" : "Unpaid"}</span>
+            </p>
+            <p className="panel-body">
+              {paid
+                ? "Paid once. The shop stays open and nothing renews."
+                : `${money(licence.feeCents)} once. Until it is paid the shop is hidden and cannot sell.`}
+            </p>
+            {unpaid ? (
+              <div className="panel-actions">
+                <button type="button" className="btn btn-solid btn-sm" onClick={payLicence} disabled={busy === "licence"}>
+                  {busy === "licence" ? "Opening…" : `Pay ${money(licence.feeCents)}`}
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="panel-card">
+            <p className="panel-title">Shop</p>
+            <p className="panel-body panel-name">{store.name}</p>
+            <dl className="panel-list">
+              <div className="panel-row">
+                <dt>Address</dt>
+                <dd>?store={store.slug}</dd>
+              </div>
+              <div className="panel-row">
+                <dt>On the shelf</dt>
+                <dd>{listings.length}</dd>
+              </div>
+              <div className="panel-row">
+                <dt>Paid orders</dt>
+                <dd>{analytics.orders}</dd>
+              </div>
+            </dl>
+            <div className="panel-actions">
+              <a href={shareHref} className="btn btn-outline btn-sm" target="_blank" rel="noreferrer">
+                View shop
+              </a>
+              <button type="button" className="btn btn-quiet btn-sm" onClick={signOut}>
+                Sign out
+              </button>
+            </div>
+          </div>
+
+          <div className="panel-card">
+            <p className="panel-title">Prices</p>
+            <p className="panel-body">
+              Prices are yours to set. Catalogue pieces update centrally, so stock, shipping and returns stay handled.
+            </p>
+          </div>
+        </aside>
+      </div>
     </div>
+  );
+}
+
+type WorkshopView = "today" | "orders" | "shelf";
+
+function IconCrown() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M3.2 8.2l4.6 3.2L12 4.8l4.2 6.6 4.6-3.2-1.5 9.1a1.6 1.6 0 0 1-1.6 1.3H6.3a1.6 1.6 0 0 1-1.6-1.3z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function IconToday() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" />
+    </svg>
+  );
+}
+
+function IconOrders() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M6 3h12v18l-2.4-1.6L13.2 21 12 19.8 10.8 21l-2.4-1.6L6 21z" />
+      <path d="M9 8h6M9 12h6" />
+    </svg>
+  );
+}
+
+function IconShelf() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M4 8.5L12 4l8 4.5v7L12 20l-8-4.5z" />
+      <path d="M4 8.5L12 13l8-4.5M12 13v7" />
+    </svg>
+  );
+}
+
+function IconSignOut() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M14 4h4a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 18 20h-4" />
+      <path d="M10 8l-4 4 4 4M6 12h9" />
+    </svg>
   );
 }
 
