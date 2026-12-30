@@ -28,6 +28,7 @@ function toApiProduct(product: Product) {
     reviews: product.reviews,
     inventory: product.inventory,
     category: product.category,
+    channel: product.supplierId == null ? "merch" : "dropshipping",
     badge: badgeFor(product.tags),
   };
 }
@@ -42,6 +43,11 @@ export async function GET(request: Request) {
   const sort = (rawSort || "featured") as Sort;
 
   const category = (params.get("category") ?? "").trim() || undefined;
+  const rawChannel = (params.get("channel") ?? "").trim();
+  if (rawChannel && rawChannel !== "merch" && rawChannel !== "dropshipping") {
+    return apiError("Choose Merch or Dropshipping.", 400, { channel: "Channel must be merch or dropshipping." });
+  }
+  const channel = rawChannel ? (rawChannel as "merch" | "dropshipping") : undefined;
   const search = (params.get("q") ?? "").trim().slice(0, 100) || undefined;
 
   try {
@@ -53,10 +59,10 @@ export async function GET(request: Request) {
     const store = resolvePublicStore(address);
     if (!store || store.status !== "active") return apiError("That shop does not exist.", 404);
 
-    const products = listStoreProducts(store.id, { category, search, sort });
+    const products = listStoreProducts(store.id, { category, search, sort, channel });
     return json({
       products: products.map(toApiProduct),
-      categories: getStoreCategories(store.id),
+      categories: getStoreCategories(store.id, channel),
       total: products.length,
       store: { slug: store.slug, name: store.name },
     });
