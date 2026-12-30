@@ -417,14 +417,16 @@ function ChromeLinksField({
 
 function StoreChromeGroup({ editor }: { editor: LayoutEditor }) {
   const baseId = useId();
+  const nameId = `${baseId}-name`;
   const cartId = `${baseId}-cart`;
+  const switcherId = `${baseId}-switcher`;
   const noteId = `${baseId}-note`;
 
   return (
     <details className="st-group" open>
       <summary>Store header & footer</summary>
       <p className="st-help">
-        These controls are shared by the live store and this preview. Leave the header links empty for a clean brand-and-cart header. The Merch / Shop switch stays in one place below the header.
+        Nothing is shown automatically. A blank store has no header, cart, channel switcher or footer. Turn on only the pieces this shop actually uses; the live shop and preview share these settings.
       </p>
       <ChromeLinksField
         editor={editor}
@@ -439,6 +441,16 @@ function StoreChromeGroup({ editor }: { editor: LayoutEditor }) {
         description="Choose which helpful store links appear at the bottom. Nothing is inserted automatically."
       />
       <div className="st-field">
+        <label htmlFor={nameId}>Show store name in the header</label>
+        <input
+          id={nameId}
+          className="st-switch"
+          type="checkbox"
+          checked={editor.layout.chrome.showStoreName}
+          onChange={(event) => editor.updateChrome({ showStoreName: event.target.checked })}
+        />
+      </div>
+      <div className="st-field">
         <label htmlFor={cartId}>Show cart in the header</label>
         <input
           id={cartId}
@@ -446,6 +458,16 @@ function StoreChromeGroup({ editor }: { editor: LayoutEditor }) {
           type="checkbox"
           checked={editor.layout.chrome.showCart}
           onChange={(event) => editor.updateChrome({ showCart: event.target.checked })}
+        />
+      </div>
+      <div className="st-field">
+        <label htmlFor={switcherId}>Show Merch / Shop switcher</label>
+        <input
+          id={switcherId}
+          className="st-switch"
+          type="checkbox"
+          checked={editor.layout.chrome.showChannelSwitcher}
+          onChange={(event) => editor.updateChrome({ showChannelSwitcher: event.target.checked })}
         />
       </div>
       <div className="st-field">
