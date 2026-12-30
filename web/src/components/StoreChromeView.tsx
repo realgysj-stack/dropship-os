@@ -72,8 +72,11 @@ export function StoreChromeView({
   const style = { "--shop-accent": accent } as CSSProperties;
   const headerLinks = Array.isArray(chrome?.headerLinks) ? chrome.headerLinks : [];
   const footerLinks = Array.isArray(chrome?.footerLinks) ? chrome.footerLinks : [];
-  const showStoreName = chrome?.showStoreName === true;
-  const showCart = chrome?.showCart === true;
+  // A legacy API may still return showCart=true from the old default schema. It is not
+  // a merchant choice unless the new explicit showStoreName setting is present.
+  const legacyChrome = chrome?.showStoreName === undefined;
+  const showStoreName = !legacyChrome && chrome?.showStoreName === true;
+  const showCart = !legacyChrome && chrome?.showCart === true;
   const showHeader = showStoreName || showCart || headerLinks.length > 0;
 
   return (
