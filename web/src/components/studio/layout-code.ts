@@ -171,6 +171,7 @@ function validateField(
   path: string,
   required: boolean,
   formulas: { count: number },
+  sectionType = "",
 ): { value?: LayoutPropValue; error?: string } {
   if (spec.kind === "text" || spec.kind === "paragraph") {
     if (typeof raw !== "string") return required ? { error: "This field is required and must be text." } : { value: "" };
@@ -218,8 +219,8 @@ function validateField(
       if (!isRecord(raw[index])) return { error: `Item ${index + 1} must be an object.` };
       const item: Record<string, string | number | boolean> = {};
       for (const field of spec.fields) {
-        const itemRequired = (REQUIRED_ITEMS[path.split(".")[1]]?.[spec.key] ?? []).includes(field.key);
-        const checked = validateField(field, raw[index][field.key], `${path}.${index}.${field.key}`, itemRequired, formulas);
+        const itemRequired = (REQUIRED_ITEMS[sectionType]?.[spec.key] ?? []).includes(field.key);
+        const checked = validateField(field, raw[index][field.key], `${path}.${index}.${field.key}`, itemRequired, formulas, sectionType);
         if (checked.error) return { error: `Item ${index + 1}, ${field.label}: ${checked.error}` };
         if (checked.value !== undefined && (typeof checked.value === "string" || typeof checked.value === "number" || typeof checked.value === "boolean")) {
           item[field.key] = checked.value;
@@ -313,7 +314,7 @@ export function parseLayoutCode(source: string): LayoutCodeResult {
     for (const spec of definition.fields) {
       const required = (REQUIRED_ROOT[section.type] ?? []).includes(spec.key);
       const value = rawProps[spec.key] === undefined ? props[spec.key] : rawProps[spec.key];
-      const checked = validateField(spec, value, `${section.type}.${spec.key}`, required, formulas);
+      const checked = validateField(spec, value, `${section.type}.${spec.key}`, required, formulas, section.type);
       if (checked.error) return { ok: false, message: `${path}.props.${spec.key}: ${checked.error}` };
       if (checked.value !== undefined) props[spec.key] = checked.value;
     }
