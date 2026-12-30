@@ -66,6 +66,14 @@ function row(x: number, y: number, w: number, count: number, h: number, gap = 3)
 }
 
 const DRAWINGS: Record<string, Part[]> = {
+  /* A freeform canvas with a layered composition and reusable blocks. */
+  designCanvas: [
+    { x: 6, y: 5, w: 76, h: 42, kind: "block" },
+    { x: 12, y: 11, w: 62, h: 7, kind: "bar" },
+    { x: 12, y: 22, w: 46, h: 2, kind: "bar" },
+    { x: 12, y: 28, w: 28, h: 8, kind: "block" },
+    { x: 44, y: 28, w: 28, h: 8, kind: "block" },
+  ],
   /* Big statement plus a product image. */
   hero: [
     { x: 8, y: 10, w: 14, h: 2, kind: "bar" },

@@ -1735,3 +1735,39 @@ select.st-input option {
 .st-math-examples button { padding: 7px 9px; border: 1px solid var(--st-line); border-radius: 6px; background: var(--st-raised); color: var(--st-muted); text-align: left; font: 10px var(--st-mono); cursor: pointer; }
 .st-math-examples button:hover { color: #fff; border-color: var(--st-accent); }
 @media (max-width: 900px) { .st-buildlab { max-height: none; } .st-code-editor { min-height: 220px; } }
+
+
+/* ---------------------------------------------------------- freeform editor */
+.st-buildlab-tabs { grid-template-columns: repeat(5, minmax(0,1fr)); }
+.st-freeform { gap: 12px; }
+.st-freeform-intro { display: grid; gap: 3px; padding: 10px; border: 1px solid var(--st-line); border-radius: 8px; background: rgba(255,255,255,.025); }
+.st-freeform-intro strong { color: var(--st-text); font-size: 12px; }
+.st-freeform-intro span { color: var(--st-dim); font-size: 10px; line-height: 1.5; }
+.st-freeform-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.st-freeform-actions .st-btn { min-height: 27px; padding: 0 8px; font-size: 10px; }
+.st-freeform-message { margin: 0; padding: 8px 9px; border: 1px solid rgba(255,107,44,.22); border-radius: 7px; background: var(--st-accent-soft); color: #ffd0b7; font-size: 10px; line-height: 1.5; }
+.st-freeform-group { display: grid; gap: 7px; }
+.st-freeform-palette { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.st-freeform-add { display: flex; align-items: center; justify-content: space-between; min-width: 0; min-height: 32px; padding: 6px 8px; border: 1px solid var(--st-line); border-radius: 7px; background: var(--st-raised); color: var(--st-text); font: inherit; font-size: 10.5px; text-align: left; cursor: pointer; }
+.st-freeform-add:hover:not(:disabled) { border-color: var(--st-accent); background: #252932; }
+.st-freeform-add small { color: var(--st-accent-bright); font-size: 15px; font-weight: 700; }
+.st-freeform-add:disabled { opacity: .4; cursor: not-allowed; }
+.st-freeform-layers { display: grid; gap: 4px; }
+.st-freeform-layer { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 3px; border: 1px solid var(--st-line); border-radius: 7px; background: rgba(255,255,255,.02); }
+.st-freeform-layer.is-active { border-color: rgba(255,107,44,.55); background: var(--st-accent-soft); }
+.st-freeform-layer-pick { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; padding: 3px; border: 0; background: transparent; color: var(--st-text); text-align: left; font: inherit; font-size: 10px; cursor: pointer; }
+.st-freeform-layer-pick > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-freeform-layer-glyph { display: grid; place-items: center; width: 22px; height: 22px; flex: 0 0 auto; border-radius: 5px; background: var(--st-accent-soft); color: var(--st-accent-bright); font: 700 8px var(--st-mono); }
+.st-freeform-layer-tools { display: flex; gap: 1px; }
+.st-freeform-layer-tools button { width: 20px; height: 23px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--st-muted); font-size: 11px; cursor: pointer; }
+.st-freeform-layer-tools button:hover { background: rgba(255,255,255,.1); color: #fff; }
+.st-freeform-inspector { display: grid; gap: 9px; padding: 11px; border: 1px solid var(--st-line); border-radius: 9px; background: rgba(255,255,255,.025); }
+.st-freeform-inspector-head { display: grid; gap: 3px; padding-bottom: 8px; border-bottom: 1px solid var(--st-line); }
+.st-freeform-inspector-head strong { color: var(--st-text); font-size: 11px; text-transform: capitalize; }
+.st-freeform-inspector-head span { color: var(--st-dim); font: 9px var(--st-mono); }
+.st-color-field { display: flex; align-items: center; gap: 6px; }
+.st-color-field input[type="color"] { width: 34px; height: 31px; flex: 0 0 auto; padding: 2px; border: 1px solid var(--st-line-strong); border-radius: 6px; background: var(--st-sunken); cursor: pointer; }
+.st-color-field .st-input { flex: 1 1 auto; }
+.st-freeform-code { display: grid; gap: 7px; }
+.st-freeform-empty { padding: 4px 0; }
+.st-freeform-empty .st-btn { width: 100%; }

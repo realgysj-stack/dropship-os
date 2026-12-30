@@ -363,6 +363,28 @@ export type LayoutSection = {
   props: Record<string, LayoutPropValue>;
 };
 
+export type FreeformNodeType =
+  | "container"
+  | "grid"
+  | "card"
+  | "heading"
+  | "text"
+  | "image"
+  | "button"
+  | "badge"
+  | "divider"
+  | "spacer"
+  | "shape";
+
+export type FreeformScalar = string | number | boolean;
+export type FreeformNode = {
+  id: string;
+  type: FreeformNodeType;
+  props: Record<string, FreeformScalar>;
+  children: FreeformNode[];
+};
+export type FreeformDocument = { version: 1; nodes: FreeformNode[] };
+
 export type StoreLayout = {
   version: number;
   theme: LayoutTheme;
