@@ -108,6 +108,42 @@
   --sf-sec-y: clamp(3.5rem, 7vw, 5.5rem);
 }
 
+/* Global settings are stored on each shop layout and shared by the live page and preview. */
+.sf-width-standard { --sf-max: 1200px; }
+.sf-width-wide { --sf-max: 1440px; }
+.sf-width-full { --sf-max: 100%; }
+
+.sf-spacing-tight { --sf-sec-y: clamp(2rem, 4vw, 3rem); }
+.sf-spacing-balanced { --sf-sec-y: clamp(3rem, 6vw, 4.5rem); }
+.sf-spacing-airy { --sf-sec-y: clamp(4rem, 8vw, 7rem); }
+
+.sf-text-normal { --sf-text-scale: 1; }
+.sf-text-large { --sf-text-scale: 1.08; }
+.sf-text-largest { --sf-text-scale: 1.16; }
+
+.sf-contrast-high.sf-mode-light {
+  --sf-fg: #080808;
+  --sf-muted: #303030;
+  --sf-line: #77716a;
+  --sf-card: #ffffff;
+}
+.sf-contrast-high.sf-mode-dark {
+  --sf-fg: #ffffff;
+  --sf-muted: #eeeeee;
+  --sf-line: #8a8a8a;
+  --sf-card: #080808;
+}
+
+.sf-reduce-motion,
+.sf-reduce-motion *,
+.sf-reduce-motion *::before,
+.sf-reduce-motion *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
 /* ------------------------------------------------------------------ base --- */
 
 .sf h1,
