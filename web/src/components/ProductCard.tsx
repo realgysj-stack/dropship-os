@@ -17,7 +17,8 @@ export function ProductCard({
 }) {
   const stock = stockState(product.inventory);
   const off = discountPercent(product.priceCents, product.compareAtCents);
-  const href = productPath(shop ?? currentStoreSlug(), product.slug);
+  const baseHref = productPath(shop ?? currentStoreSlug(), product.slug);
+  const href = shop ? `${baseHref}?channel=${product.channel}` : baseHref;
 
   return (
     <article className={`card${stock.purchasable ? "" : " card-out"}`}>
