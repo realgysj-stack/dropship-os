@@ -50,9 +50,7 @@ describe("store layout validation", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.layout.chrome.showStoreName).toBe(false);
-    expect(result.layout.chrome.showStoreName).toBe(true);
-    expect(result.layout.chrome.showCart).toBe(true);
-    expect(result.layout.chrome.showChannelSwitcher).toBe(true);
+    expect(result.layout.chrome.showCart).toBe(false);
     expect(result.layout.chrome.showChannelSwitcher).toBe(false);
   });
 
@@ -73,7 +71,9 @@ describe("store layout validation", () => {
     expect(result.layout.chrome.headerLinks).toEqual([{ label: "Our story", href: "#story" }]);
     expect(result.layout.chrome.footerLinks).toEqual([{ label: "Shipping", href: "/policies/shipping" }]);
     expect(result.layout.chrome.footerNote).toBe("Thanks for visiting.");
-    expect(result.layout.chrome.showCart).toBe(false);
+    expect(result.layout.chrome.showStoreName).toBe(true);
+    expect(result.layout.chrome.showCart).toBe(true);
+    expect(result.layout.chrome.showChannelSwitcher).toBe(true);
   });
 
   it("rejects unsafe or excessive merchant navigation links", () => {
