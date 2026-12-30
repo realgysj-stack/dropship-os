@@ -134,6 +134,55 @@ function StudioLocked() {
 
 type SaveState = { status: "idle" | "saving" | "saved" | "error"; message?: string };
 
+function makeVegaShopUpgrade(layout: StoreLayout, brandColor: string): StoreLayout {
+  const sections = layout.sections.map((section) => ({ ...section, props: { ...section.props } }));
+  const usedIds = new Set(sections.map((section) => section.id));
+  const makeId = (base: string) => {
+    let candidate = base;
+    let suffix = 2;
+    while (usedIds.has(candidate)) candidate = `${base}-${suffix++}`;
+    usedIds.add(candidate);
+    return candidate;
+  };
+  const makeCatalogue = (channel: "merch" | "dropshipping", title: string, subtitle: string) => ({
+    id: makeId(`${channel}-products`),
+    type: "catalogue",
+    visible: true,
+    props: { title, subtitle, showSearch: true, showSort: true, columns: "4", channel },
+  });
+
+  let merchIndex = sections.findIndex((section) => section.type === "catalogue" && section.props.channel === "merch");
+  if (merchIndex < 0) merchIndex = sections.findIndex((section) => section.type === "catalogue" && (section.props.channel === undefined || section.props.channel === "all"));
+  if (merchIndex >= 0) {
+    const merch = sections[merchIndex];
+    sections[merchIndex] = { ...merch, props: { ...merch.props, title: "Merch", subtitle: "Merch from the channel.", channel: "merch" } };
+  } else {
+    const footerIndex = sections.findIndex((section) => section.type === "footer");
+    const insertAt = footerIndex < 0 ? sections.length : footerIndex;
+    sections.splice(insertAt, 0, makeCatalogue("merch", "Merch", "Merch from the channel."));
+    merchIndex = insertAt;
+  }
+
+  const existingDropshippingIndex = sections.findIndex((section) => section.type === "catalogue" && section.props.channel === "dropshipping");
+  if (existingDropshippingIndex >= 0) {
+    const dropshipping = sections[existingDropshippingIndex];
+    sections[existingDropshippingIndex] = { ...dropshipping, props: { ...dropshipping.props, title: "Dropshipping", subtitle: "Browse the dropshipping catalogue.", channel: "dropshipping" } };
+    if (existingDropshippingIndex < merchIndex) {
+      const [moved] = sections.splice(existingDropshippingIndex, 1);
+      const nextMerchIndex = sections.findIndex((section) => section.type === "catalogue" && section.props.channel === "merch");
+      sections.splice(nextMerchIndex + 1, 0, moved);
+    }
+  } else {
+    sections.splice(merchIndex + 1, 0, makeCatalogue("dropshipping", "Dropshipping", "Browse the dropshipping catalogue."));
+  }
+
+  return {
+    ...layout,
+    theme: { ...layout.theme, accent: layout.theme.accent || brandColor || "#d97732", mode: "dark", backgroundEffect: "creator-glow" },
+    sections,
+  };
+}
+
 function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
   // The layout is the merchant's own page, exactly as stored. A shop that has never saved one
   // arrives empty, so the canvas opens blank and nothing pre-made has to be filtered out here.
@@ -144,6 +193,21 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
   const [showDesignSettings, setShowDesignSettings] = useState(false);
   const editorRef = useRef(editor);
   editorRef.current = editor;
+
+  const onApplyVegaShopUpgrade = useCallback(async () => {
+    if (save.status === "saving") return;
+    const next = makeVegaShopUpgrade(editorRef.current.layout, data.store.themeColor);
+    editorRef.current.replaceLayout(next);
+    setSave({ status: "saving" });
+    try {
+      const saved = await saveMerchantLayout(token, next);
+      editorRef.current.markSaved(saved);
+      setSave({ status: "saved" });
+    } catch (error) {
+      const count = error instanceof ApiError && error.fieldErrors ? Object.keys(error.fieldErrors).length : 0;
+      setSave({ status: "error", message: count > 1 ? `${errorMessage(error)} ${count} fields need a look.` : errorMessage(error) });
+    }
+  }, [token, data.store.themeColor, save.status]);
 
   const onSave = useCallback(async () => {
     setSave({ status: "saving" });
@@ -262,6 +326,11 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
           <Link to={`/${data.store.slug}`} className="st-btn">
             View shop
           </Link>
+          {data.store.slug === "vegashops" ? (
+            <button type="button" className="st-btn st-btn-primary" onClick={() => void onApplyVegaShopUpgrade()} disabled={save.status === "saving"}>
+              Apply VegaShops upgrade
+            </button>
+          ) : null}
           <button
             type="button"
             className="st-btn st-settings-trigger"
