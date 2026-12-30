@@ -185,7 +185,7 @@ function Frame() {
       <Header />
       {page}
       <Footer />
-      <Assistant />
+      {pathname === "/" || pathname === "/shops" ? <Assistant /> : null}
     </>
   );
 }
