@@ -1,5 +1,5 @@
-import { getProductBySlug } from "@/lib/queries";
-import { apiError, json, preflightResponse } from "@/lib/api";
+import { apiError, json, preflightResponse, readStoreSlug } from "@/lib/api";
+import { getStoreProductBySlug, resolvePublicStore } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -11,12 +11,19 @@ function badgeFor(tags: string[]): string | null {
   return hit ?? null;
 }
 
-export async function GET(_request: Request, context: { params: Promise<{ slug: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ slug: string }> }) {
   const { slug } = await context.params;
 
   try {
-    const product = getProductBySlug(slug);
-    if (!product || product.status !== "active") {
+    // One product is always read through the shop that sells it, so its price is that shop's own
+    // listing price. Without a real shop there is no product to show: the master catalogue is not
+    // publicly addressable, so that case is a 404 like any unknown shop.
+    const address = (new URL(request.url).searchParams.get("store") ?? "").trim() || readStoreSlug(request) || "";
+    const store = resolvePublicStore(address);
+    if (!store || store.status !== "active") return apiError("That shop does not exist.", 404);
+
+    const product = getStoreProductBySlug(store.id, slug);
+    if (!product) {
       return apiError("We couldn't find that product.", 404);
     }
 

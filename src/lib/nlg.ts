@@ -157,6 +157,8 @@ function decapitalise(text: string): string {
   const first = text[0];
   const second = text[1];
   if (first !== first.toUpperCase() || first === first.toLowerCase()) return text;
+  // "I" is a pronoun, not sentence casing: "I will email you" must stay capitalised.
+  if (first === "I") return text;
   if (second === undefined || second !== second.toLowerCase()) return text;
   return first.toLowerCase() + text.slice(1);
 }

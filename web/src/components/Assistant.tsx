@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { askAssistant, currentStoreSlug, errorMessage, isAbortError } from "../lib/api";
+import { productPath } from "../lib/paths";
 import { useCart } from "../lib/cart-context";
 import { money } from "../lib/format";
 import type {
@@ -589,7 +590,7 @@ function ProductResults({ products, onNavigate }: { products: AssistantProduct[]
         return (
           <li key={product.id}>
             <div className={`asst-product${soldOut ? " is-out" : ""}`}>
-              <Link to={`/products/${product.slug}`} className="asst-product-link" onClick={onNavigate}>
+              <Link to={productPath(currentStoreSlug(), product.slug)} className="asst-product-link" onClick={onNavigate}>
                 <span className="asst-product-media">
                   <img src={product.hero} alt="" width={140} height={175} loading="lazy" decoding="async" />
                 </span>

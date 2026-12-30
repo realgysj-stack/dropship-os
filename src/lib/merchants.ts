@@ -98,12 +98,34 @@ function slugify(name: string): string {
   return base.length === 1 ? `${base}-shop` : "shop";
 }
 
+/**
+ * Path segments the storefront already owns, plus anything shaped like a store code. A shop
+ * slug is a public address on the same namespace as these routes and as `STORE-002`, so
+ * letting a merchant take one would either break a real page or let a signup capture another
+ * store's canonical code address.
+ */
+const RESERVED_SLUGS = new Set([
+  "s", "shop", "shops", "store", "stores", "master", "master-store",
+  "cart", "checkout", "order", "orders", "track", "account", "login", "signin",
+  "signup", "register", "admin", "api", "merchant", "merchants", "assistant",
+  "setup", "sell", "welcome", "products", "product", "collections", "category",
+  "search", "policies", "policy", "terms", "privacy", "returns", "refunds",
+  "shipping", "about", "contact", "faq", "help", "health", "new", "best-sellers",
+  "static", "assets", "images", "favicon", "robots", "sitemap", "manifest",
+]);
+
+const CODE_SHAPED_SLUG = /^store-\d+$/;
+
+function slugTaken(candidate: string): boolean {
+  return RESERVED_SLUGS.has(candidate) || CODE_SHAPED_SLUG.test(candidate) || Boolean(getStoreBySlug(candidate));
+}
+
 function uniqueSlug(name: string): string {
   const base = slugify(name);
-  if (!getStoreBySlug(base)) return base;
+  if (!slugTaken(base)) return base;
   for (let i = 2; i < 60; i += 1) {
     const candidate = `${base}-${i}`.slice(0, 49).replace(/-+$/g, "");
-    if (SLUG_RE.test(candidate) && !getStoreBySlug(candidate)) return candidate;
+    if (SLUG_RE.test(candidate) && !slugTaken(candidate)) return candidate;
   }
   return "";
 }
@@ -349,12 +371,24 @@ export function signInWithVerifiedEmail(input: {
   email: string;
   name?: string;
   storeName?: string;
+  /**
+   * Whether the identity provider has proved the address belongs to whoever holds the token.
+   * Defaults to true for callers that have already established it; the session route passes
+   * the token's own claim. An unverified address may open its own new shop, but it must never
+   * sign into an existing one: otherwise anyone could register a victim's email with a
+   * password, leave it unverified, and be handed the victim's session.
+   */
+  emailVerified?: boolean;
 }): Result<{ token: string; store: MerchantStore }> {
   const email = input.email.trim().toLowerCase();
   if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: "We couldn't verify that sign-in." };
+  const verifiedAddress = input.emailVerified !== false;
 
   const existing = db().prepare("SELECT id, store_id FROM merchant_accounts WHERE email = ?").get(email) as Row | undefined;
-  if (existing) return openVerifiedSession(n(existing.id), n(existing.store_id));
+  if (existing) {
+    if (!verifiedAddress) return { ok: false, error: "Verify your email address before signing in to this shop." };
+    return openVerifiedSession(n(existing.id), n(existing.store_id));
+  }
 
   const created = signupMerchant({
     storeName: storeNameForVerifiedSignIn(email, input.name, input.storeName),
@@ -369,7 +403,10 @@ export function signInWithVerifiedEmail(input: {
   // Two first-time sign-ins can race between the lookup and the insert. Whoever lost the race
   // finds the winner's account and signs into it instead of failing.
   const raced = db().prepare("SELECT id, store_id FROM merchant_accounts WHERE email = ?").get(email) as Row | undefined;
-  if (raced) return openVerifiedSession(n(raced.id), n(raced.store_id));
+  if (raced) {
+    if (!verifiedAddress) return { ok: false, error: "Verify your email address before signing in to this shop." };
+    return openVerifiedSession(n(raced.id), n(raced.store_id));
+  }
   return { ok: false, error: "We couldn't create your shop. Please try again." };
 }
 

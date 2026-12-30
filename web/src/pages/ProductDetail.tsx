@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "../router";
-import { getProduct, errorMessage } from "../lib/api";
+import { currentStoreSlug, errorMessage, getProduct, getStoreProfile } from "../lib/api";
+import { BRAND_NAME } from "../lib/brand";
+import { shopHomePath } from "../lib/paths";
 import { useCart } from "../lib/cart-context";
 import { useAsyncData } from "../lib/use-async-data";
 import { compactCount, discountPercent, money, stockState } from "../lib/format";
@@ -9,9 +11,20 @@ import { Breadcrumb, ErrorNotice, PageLoading, Price, Stars } from "../component
 
 const MAX_QTY = 20;
 
-export function ProductPage({ slug }: { slug: string }) {
-  const product = useAsyncData((signal) => getProduct(slug, signal), [slug]);
+export function ProductPage({ slug, shop }: { slug: string; shop?: string | null }) {
+  const shopSlug = shop ?? currentStoreSlug();
+  const product = useAsyncData((signal) => getProduct(slug, signal), [slug, shopSlug]);
+  const profile = useAsyncData(
+    (signal) => (shopSlug ? getStoreProfile(shopSlug, signal) : Promise.resolve(null)),
+    [shopSlug],
+  );
+  const shopName = profile.data?.name ?? (shopSlug ?? "");
   const { addItem } = useCart();
+
+  useEffect(() => {
+    if (!product.data) return;
+    document.title = shopName ? `${product.data.title} — ${shopName}` : `${product.data.title} — ${BRAND_NAME}`;
+  }, [product.data, shopName]);
 
   if (product.status === "error") {
     return (
@@ -23,8 +36,8 @@ export function ProductPage({ slug }: { slug: string }) {
             onRetry={product.reload}
           />
           <p className="mt-6">
-            <Link to="/products" className="text-link text-link-block">
-              Back to the catalogue
+            <Link to={shopHomePath(shopSlug)} className="text-link text-link-block">
+              {shopSlug ? "Back to the shop" : "Back to the shops"}
             </Link>
           </p>
         </div>
@@ -42,15 +55,19 @@ export function ProductPage({ slug }: { slug: string }) {
     );
   }
 
-  return <ProductView key={product.data.slug} product={product.data} addItem={addItem} />;
+  return <ProductView key={product.data.slug} product={product.data} addItem={addItem} shopSlug={shopSlug ?? null} shopName={shopName} />;
 }
 
 function ProductView({
   product,
   addItem,
+  shopSlug,
+  shopName,
 }: {
   product: ProductDetail;
   addItem: ReturnType<typeof useCart>["addItem"];
+  shopSlug: string | null;
+  shopName: string;
 }) {
   const gallery = useMemo(() => {
     const list = [product.hero, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean);
@@ -105,8 +122,12 @@ function ProductView({
         <Breadcrumb
           items={[
             { label: "Home", to: "/" },
-            { label: "Shop", to: "/products" },
-            { label: product.category, to: `/products?category=${encodeURIComponent(product.category)}` },
+            shopSlug
+              ? { label: shopName || shopSlug, to: `/${shopSlug}` }
+              : { label: "Shops", to: "/shops" },
+            shopSlug
+              ? { label: product.category, to: `/${shopSlug}?category=${encodeURIComponent(product.category)}` }
+              : { label: product.category },
             { label: product.title },
           ]}
         />

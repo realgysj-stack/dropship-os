@@ -108,9 +108,18 @@ describe("stores and listings", () => {
     expect(stores.createStore({ slug: "x", name: "Too short" }).ok).toBe(false);
   });
 
-  it("falls back to the master store for unknown slugs", () => {
+  it("resolves the catalogue owner for internal callers but never for the public", () => {
+    // Internal resolution: a named store wins, and the platform catalogue owner is the default
+    // for the console and the assistant's no-storefront mode.
     expect(stores.resolveStore("does-not-exist").isMaster).toBe(true);
     expect(stores.resolveStore(null).isMaster).toBe(true);
     expect(stores.resolveStore("northline-supply").slug).toBe("northline-supply");
+    // Public resolution never guesses: no address, an unknown address or the master store
+    // itself resolves to no shop at all.
+    expect(stores.resolvePublicStore(null)).toBeNull();
+    expect(stores.resolvePublicStore("")).toBeNull();
+    expect(stores.resolvePublicStore("does-not-exist")).toBeNull();
+    expect(stores.resolvePublicStore(stores.getMasterStore().slug)).toBeNull();
+    expect(stores.resolvePublicStore(stores.storeCode(stores.getMasterStore()))).toBeNull();
   });
 });

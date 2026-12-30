@@ -18,6 +18,11 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/next.config.ts ./next.config.ts
+# The intent-training cron runs `npm run train:intent` from this same image, so the sources it
+# compiles have to be here too (scripts/ entry point, its src/lib imports, the train tsconfig).
+COPY --from=builder /app/tsconfig.json /app/tsconfig.train.json ./
+COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/src ./src
 RUN mkdir -p /data
 ENV DATABASE_PATH=/data/dropship.db
 EXPOSE 3000

@@ -11,7 +11,7 @@ import {
   readJsonBody,
   readStoreSlug,
 } from "@/lib/api";
-import { getListing, resolveStore } from "@/lib/stores";
+import { getListing, resolveNamedStore } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -52,8 +52,10 @@ export async function POST(request: Request) {
     }
 
     // Price comes from the store's own listing. The master store sells the catalogue
-    // directly, so it prices from the master product; a merchant never does.
-    const store = resolveStore(readStoreSlug(request));
+    // directly, so it prices from the master product; a merchant never does. The shop must be
+    // named by the request: there is no default shopfront to add to.
+    const store = resolveNamedStore(readStoreSlug(request));
+    if (!store) return apiError("That shop does not exist.", 404);
     const listing = store.isMaster ? null : getListing(store.id, productId);
     if (!store.isMaster && (!listing || !listing.visible)) {
       return apiError("That product isn't sold in this store.", 400, {

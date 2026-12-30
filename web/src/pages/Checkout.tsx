@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "../router";
-import { ApiError, errorMessage, submitCheckout, type CheckoutCustomer } from "../lib/api";
+import { ApiError, currentStoreSlug, errorMessage, submitCheckout, type CheckoutCustomer } from "../lib/api";
+import { shopHomePath } from "../lib/paths";
 import { useCart } from "../lib/cart-context";
 import { money } from "../lib/format";
 import { EmptyState, Skeleton } from "../components/ui";
@@ -147,9 +148,9 @@ export function CheckoutPage() {
       <div className="page page-pad">
         <div className="shell shell-narrow">
           <h1 className="page-title">Checkout</h1>
-          <EmptyState title="There is nothing to check out" message="Add something to your cart first — the catalogue is short and considered.">
-            <Link to="/products" className="btn btn-solid">
-              Browse products
+          <EmptyState title="There is nothing to check out" message="Add something to your cart first — a shop is only a link away.">
+            <Link to={shopHomePath(currentStoreSlug())} className="btn btn-solid">
+              {currentStoreSlug() ? "Back to the shop" : "Browse the shops"}
             </Link>
           </EmptyState>
         </div>

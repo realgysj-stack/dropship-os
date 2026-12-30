@@ -1,13 +1,16 @@
-import { STORE_NAME, STORE_TAGLINE } from "./lib/brand";
+import { BRAND_NAME, BRAND_TAGLINE } from "./lib/brand";
 import { Component, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { CartProvider } from "./lib/cart-context";
 import { Link, RouterProvider, matchPath, useLocation } from "./router";
+import { isCodeSegment, isReservedSegment, isShopSlug, pathSegments } from "./lib/paths";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { Assistant } from "./components/Assistant";
 import { HomePage } from "./pages/Home";
-import { ProductsPage } from "./pages/Products";
+import { ShopsPage } from "./pages/Shops";
+import { ShopPage } from "./pages/Shop";
 import { ProductPage } from "./pages/ProductDetail";
+import { CodeAddressPage } from "./pages/Resolve";
 import { CartPage } from "./pages/Cart";
 import { CheckoutPage } from "./pages/Checkout";
 import { OrderPage } from "./pages/Order";
@@ -35,10 +38,10 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
           <div className="shell shell-narrow">
             <div className="alert" role="alert">
               <p className="alert-title">Something went wrong</p>
-              <p className="alert-body">The shop hit an unexpected problem. Reloading usually clears it.</p>
+              <p className="alert-body">The page hit an unexpected problem. Reloading usually clears it.</p>
               <div className="alert-actions">
                 <button type="button" className="btn btn-solid" onClick={() => window.location.reload()}>
-                  Reload the shop
+                  Reload the page
                 </button>
                 <Link to="/" className="btn btn-quiet">
                   Back home
@@ -54,24 +57,23 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
 }
 
 function useDocumentTitle() {
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   useEffect(() => {
-    const suffix = STORE_NAME;
-    let title = suffix;
-    if (pathname === "/") title = `${suffix} — ${STORE_TAGLINE}`;
-    else if (pathname === "/products") {
-      const category = new URLSearchParams(search).get("category");
-      title = category ? `${category} — ${suffix}` : `Shop all — ${suffix}`;
-    } else if (pathname === "/cart") title = `Your cart — ${suffix}`;
-    else if (pathname === "/checkout") title = `Checkout — ${suffix}`;
-    else if (pathname.startsWith("/order/")) title = `Order status — ${suffix}`;
-    else if (pathname.startsWith("/policies/")) title = `Policies — ${suffix}`;
-    else if (pathname.startsWith("/products/")) title = `Product — ${suffix}`;
-    else if (pathname === "/sell") title = `Open a shop — ${suffix}`;
-    else if (pathname === "/sell/welcome") title = `Welcome — ${suffix}`;
-    else if (pathname === "/merchant") title = `Merchant workshop — ${suffix}`;
+    const brand = BRAND_NAME;
+    let title = brand;
+    if (pathname === "/") title = `${brand} — ${BRAND_TAGLINE}`;
+    else if (pathname === "/shops") title = `Shops — ${brand}`;
+    else if (pathname === "/cart") title = `Your cart — ${brand}`;
+    else if (pathname === "/checkout") title = `Checkout — ${brand}`;
+    else if (pathname.startsWith("/order/")) title = `Order status — ${brand}`;
+    else if (pathname.startsWith("/policies/")) title = `Policies — ${brand}`;
+    else if (pathname === "/sell") title = `Open a shop — ${brand}`;
+    else if (pathname === "/sell/welcome") title = `Welcome — ${brand}`;
+    else if (pathname === "/merchant") title = `Merchant workshop — ${brand}`;
+    else if (pathname.startsWith("/s/")) title = `Finding that shop — ${brand}`;
+    // Shop and product pages set their own title from the shop's name once it loads.
     document.title = title;
-  }, [pathname, search]);
+  }, [pathname]);
 }
 
 function Routes() {
@@ -79,10 +81,7 @@ function Routes() {
   useDocumentTitle();
 
   if (pathname === "/") return <HomePage />;
-  if (pathname === "/products" || pathname === "/products/") return <ProductsPage />;
-
-  const product = matchPath("/products/:slug", pathname);
-  if (product?.slug) return <ProductPage slug={product.slug} />;
+  if (pathname === "/shops") return <ShopsPage />;
 
   if (pathname === "/sell") return <SellPage />;
   if (pathname === "/sell/welcome") return <WelcomePage />;
@@ -96,6 +95,32 @@ function Routes() {
 
   const policy = matchPath("/policies/:slug", pathname);
   if (policy?.slug) return <PolicyPage slug={policy.slug} />;
+
+  // Share-code addresses: /s/<code> and /s/<code>/<item-code>.
+  const code = matchPath("/s/:code", pathname);
+  if (code?.code) return <CodeAddressPage storeRef={code.code} />;
+  const itemCode = matchPath("/s/:code/:item", pathname);
+  if (itemCode?.code && itemCode?.item) return <CodeAddressPage storeRef={itemCode.code} itemCode={itemCode.item} />;
+
+  const segments = pathSegments(pathname);
+
+  // A bare code in the first position (e.g. SHOP-003) is an address, not a shop slug.
+  if (segments.length === 1) {
+    const [first] = segments;
+    if (!first || isReservedSegment(first)) return <NotFoundPage />;
+    if (isShopSlug(first)) return <ShopPage key={first} slug={first} />;
+    if (isCodeSegment(first)) return <CodeAddressPage storeRef={first} />;
+    return <NotFoundPage />;
+  }
+
+  if (segments.length === 2) {
+    const [first, second] = segments;
+    if (!first || !second || isReservedSegment(first)) return <NotFoundPage />;
+    // A bare item code in the second position resolves through the API too.
+    if (isCodeSegment(second)) return <CodeAddressPage storeRef={first} itemCode={second} />;
+    if (isShopSlug(first) && isShopSlug(second)) return <ProductPage key={`${first}/${second}`} shop={first} slug={second} />;
+    return <NotFoundPage />;
+  }
 
   return <NotFoundPage />;
 }

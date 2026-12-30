@@ -44,6 +44,8 @@ export async function POST(request: Request) {
         email: verified.claims.email,
         name: verified.claims.name ?? undefined,
         storeName: typeof storeName === "string" ? storeName : undefined,
+        // Carried through so an unverified address cannot claim an existing shop.
+        emailVerified: verified.claims.emailVerified,
       });
       if (!signedIn.ok) return apiError(signedIn.error, 500);
       return json(signedIn.value);

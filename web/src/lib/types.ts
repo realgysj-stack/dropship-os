@@ -169,8 +169,26 @@ export type PublicStore = {
   description: string;
   themeColor: string;
   currency: string;
-  isMaster: boolean;
+  /** Absent from the public profile response; kept optional for older payloads. */
+  isMaster?: boolean;
   code: string;
+};
+
+/** One row of the public shop directory (`GET /api/stores`), master store excluded. */
+export type StoreSummary = {
+  slug: string;
+  name: string;
+  tagline: string;
+  themeColor: string;
+  currency: string;
+  code: string;
+  itemCount: number;
+};
+
+/** A share code resolved to its canonical path (`GET /api/resolve/...`). */
+export type ResolvedAddress = {
+  kind: "store" | "item";
+  path: string;
 };
 
 export type MerchantLicence = {

@@ -1,6 +1,5 @@
-import { getCategories, listProducts } from "@/lib/queries";
 import { apiError, json, preflightResponse, readStoreSlug } from "@/lib/api";
-import { getStoreBySlug, getStoreCategories, listStoreProducts } from "@/lib/stores";
+import { getStoreCategories, listStoreProducts, resolvePublicStore } from "@/lib/stores";
 import type { Product } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -46,24 +45,20 @@ export async function GET(request: Request) {
   const search = (params.get("q") ?? "").trim().slice(0, 100) || undefined;
 
   try {
-    // `?store=` scopes the shop to one merchant's listings at that merchant's prices;
-    // without it the response is the master catalogue, which keeps the contract stable.
-    const storeParam = ((params.get("store") ?? "").trim() || readStoreSlug(request) || "").toLowerCase();
-    // A named store must exist and be open. Falling back to the master catalogue here would
-    // serve master prices to a suspended shop's URL and hide the mistake.
-    const store = storeParam ? getStoreBySlug(storeParam) : null;
-    if (storeParam && (!store || store.status !== "active")) {
-      return apiError("That store does not exist.", 404);
-    }
-    const scoped = store && !store.isMaster;
-    const products = scoped
-      ? listStoreProducts(store.id, { category, search, sort })
-      : listProducts({ category, search, sort });
+    // Every public catalogue read belongs to one shop, named by `?store=` or `X-Store-Slug` as a
+    // slug or a store code. The master store owns the catalogue but is not a public shop, so a
+    // request that names nothing — or names the master store, an unknown shop or a closed one —
+    // is a 404 rather than the master catalogue.
+    const address = (params.get("store") ?? "").trim() || readStoreSlug(request) || "";
+    const store = resolvePublicStore(address);
+    if (!store || store.status !== "active") return apiError("That shop does not exist.", 404);
+
+    const products = listStoreProducts(store.id, { category, search, sort });
     return json({
       products: products.map(toApiProduct),
-      categories: scoped ? getStoreCategories(store.id) : getCategories(),
+      categories: getStoreCategories(store.id),
       total: products.length,
-      store: store ? { slug: store.slug, name: store.name, isMaster: store.isMaster } : null,
+      store: { slug: store.slug, name: store.name },
     });
   } catch (error) {
     console.error("GET /api/products failed", error);

@@ -5881,3 +5881,261 @@ select.input {
     transform: none;
   }
 }
+
+/* ===========================================================================
+   Elberto Shops — network pages
+   The brand landing, the shop directory and each shop's own storefront.
+   =========================================================================== */
+
+/* ------------------------------------------------------------ shop cards ---- */
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.shop-grid-directory {
+  margin-top: clamp(20px, 3vw, 32px);
+}
+
+.shop-card {
+  --shop-accent: var(--crimson);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: clamp(20px, 2.4vw, 26px);
+  min-height: 172px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--shop-accent) 18%, transparent), transparent 68%),
+    var(--surface);
+  overflow: hidden;
+  transition:
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.shop-card:hover {
+  border-color: color-mix(in srgb, var(--shop-accent) 55%, var(--border));
+  transform: translateY(-2px);
+}
+
+.shop-card-stripe {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--shop-accent);
+}
+
+.shop-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shop-card-name {
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 2.2vw, 1.75rem);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+
+.shop-card-tagline {
+  color: var(--text-2);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.shop-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.shop-card-go {
+  margin-left: auto;
+  color: var(--shop-accent);
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.shop-card-skeleton {
+  gap: 12px;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.shops-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: clamp(24px, 3vw, 34px);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+
+.shops-empty-title {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.shops-empty-body {
+  max-width: 52ch;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.shops-empty .btn {
+  margin-top: 6px;
+}
+
+/* ------------------------------------------------------------- shop hero ---- */
+
+.shop-hero {
+  --shop-accent: var(--crimson);
+  position: relative;
+  overflow: hidden;
+  padding-block: clamp(44px, 7vw, 88px) clamp(36px, 5vw, 64px);
+  border-bottom: 1px solid var(--border);
+  background:
+    radial-gradient(760px 460px at 82% -18%, color-mix(in srgb, var(--shop-accent) 34%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--bg-raised), var(--bg));
+}
+
+.shop-hero::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--shop-accent), transparent 72%);
+  pointer-events: none;
+}
+
+.shop-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 46rem;
+}
+
+.shop-hero .eyebrow {
+  color: color-mix(in srgb, var(--shop-accent) 70%, #ffffff);
+}
+
+.shop-hero-name {
+  font-size: var(--fs-3xl);
+  font-weight: 600;
+  line-height: 0.92;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.shop-hero-name-skeleton {
+  display: block;
+  width: min(24ch, 70%);
+  height: clamp(2.6rem, 4.4vw, 3.6rem);
+}
+
+.shop-hero-tagline {
+  font-family: var(--font-display);
+  font-size: clamp(1.05rem, 1.6vw, 1.3rem);
+  line-height: 1.35;
+  color: var(--text-2);
+  max-width: 44ch;
+}
+
+.shop-hero-desc {
+  max-width: 58ch;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.shop-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.shop-hero-slug {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  color: var(--text-2);
+}
+
+.shop-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.shop-hero-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shop-all-reset {
+  margin-top: 24px;
+}
+
+/* --------------------------------------------------------- code addresses ---- */
+
+.resolve-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: clamp(48px, 8vw, 96px);
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+@media (max-width: 560px) {
+  .shop-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shop-hero-name {
+    font-size: clamp(2.2rem, 12vw, 3rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shop-card {
+    transition: none;
+  }
+
+  .shop-card:hover {
+    transform: none;
+  }
+}

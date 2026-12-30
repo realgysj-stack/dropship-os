@@ -10,7 +10,7 @@ import {
   readJsonBody,
   readStoreSlug,
 } from "@/lib/api";
-import { resolveStore } from "@/lib/stores";
+import { resolveNamedStore } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -51,7 +51,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
 
   try {
-    const scope = cartScopeForToken(token, resolveStore(readStoreSlug(request)).id);
+    const store = resolveNamedStore(readStoreSlug(request));
+    if (!store) return apiError("That shop does not exist.", 404);
+    const scope = cartScopeForToken(token, store.id);
     if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
     const cartId = scope.cartId;
     if (cartId === null) return apiError(NOT_FOUND, 404);
@@ -85,7 +87,9 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const itemId = Number(id);
 
   try {
-    const scope = cartScopeForToken(token, resolveStore(readStoreSlug(request)).id);
+    const store = resolveNamedStore(readStoreSlug(request));
+    if (!store) return apiError("That shop does not exist.", 404);
+    const scope = cartScopeForToken(token, store.id);
     if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
     const cartId = scope.cartId;
     if (cartId === null) return cartResponse(buildCart(null));

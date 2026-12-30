@@ -66,8 +66,10 @@ total.
 
 Every read and write is scoped to the resolved store. `resolveRequestStore` in
 `src/app/api/assistant/route.ts` takes the `X-Store-Slug` header, falling back to a body `store`
-field, and resolves it through `resolveStore`; an unknown slug resolves to the master store, while a
-known but suspended store is answered honestly and never served master prices. In the tool layer
+field, and resolves it as a shop slug or code through `resolveNamedStore`; an unknown or invisible
+shop is a 404 rather than a fallback to the master store, while a known but suspended store is
+answered honestly and never served master prices. A turn that names no shop keeps the assistant's
+internal default, the platform catalogue, which is what the console uses. In the tool layer
 (`src/lib/assistant-tools.ts`) reads go through `resolveStore` and the store catalogue helpers, so a
 merchant storefront cannot be offered a product it does not list and prices come from its listing.
 Conversation state is bound to the same store id, so a copied or cross-store conversation id starts

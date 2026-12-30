@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "../router";
 import { useCart } from "../lib/cart-context";
-import { errorMessage } from "../lib/api";
+import { currentStoreSlug, errorMessage } from "../lib/api";
+import { productPath, shopHomePath } from "../lib/paths";
 import { money } from "../lib/format";
 import { EmptyState, ErrorNotice, Skeleton } from "../components/ui";
 
@@ -116,9 +117,9 @@ export function CartPage() {
       <div className="page page-pad">
         <div className="shell shell-narrow">
           <h1 className="page-title">Your cart</h1>
-          <EmptyState title="Your cart is empty" message="Nothing in here yet. The catalogue is short, but every piece earns its place.">
-            <Link to="/products" className="btn btn-solid">
-              Browse products
+          <EmptyState title="Your cart is empty" message="Nothing in here yet. Head back to the shop and pick something you will actually use.">
+            <Link to={shopHomePath(currentStoreSlug())} className="btn btn-solid">
+              {currentStoreSlug() ? "Back to the shop" : "Browse the shops"}
             </Link>
             <Link to="/" className="btn btn-quiet">
               Back home
@@ -153,12 +154,12 @@ export function CartPage() {
               const maxQty = Math.max(1, Math.min(20, line.inventory));
               return (
                 <article className={`cart-line${busy ? " is-busy" : ""}`} key={line.id} aria-busy={busy}>
-                  <Link to={`/products/${line.slug}`} className="cart-thumb" tabIndex={-1} aria-hidden="true">
+                  <Link to={productPath(currentStoreSlug(), line.slug)} className="cart-thumb" tabIndex={-1} aria-hidden="true">
                     <img src={line.image} alt="" width={160} height={200} loading="lazy" />
                   </Link>
                   <div className="cart-line-body">
                     <h2 className="cart-line-title">
-                      <Link to={`/products/${line.slug}`}>{line.title}</Link>
+                      <Link to={productPath(currentStoreSlug(), line.slug)}>{line.title}</Link>
                     </h2>
                     {line.variantName ? <p className="cart-line-meta">{line.variantName}</p> : null}
                     <p className="cart-line-unit">{money(line.unitPriceCents)} each</p>
@@ -199,7 +200,7 @@ export function CartPage() {
             })}
 
             <p className="cart-continue">
-              <Link to="/products" className="text-link text-link-block">
+              <Link to={shopHomePath(currentStoreSlug())} className="text-link text-link-block">
                 Continue shopping
               </Link>
             </p>

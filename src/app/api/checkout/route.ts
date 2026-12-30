@@ -15,7 +15,7 @@ import {
   writeCartDiscount,
   OrderError,
 } from "@/lib/api";
-import { getListing, resolveStore, storeCode } from "@/lib/stores";
+import { getListing, resolveNamedStore, storeCode } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -60,8 +60,10 @@ export async function POST(request: Request) {
   try {
     // The store is resolved server-side from the storefront that sent the request. It is
     // never read from the body, so an order cannot be attributed to a store the shopper
-    // was not actually buying from.
-    const store = resolveStore(readStoreSlug(request));
+    // was not actually buying from. An order belongs to the shop it was placed in, so a
+    // request that names no shop is refused rather than filled from a default one.
+    const store = resolveNamedStore(readStoreSlug(request));
+    if (!store) return apiError("That shop does not exist.", 404);
     if (!store.isMaster && store.status !== "active") {
       return apiError("This store is not currently selling.", 404);
     }

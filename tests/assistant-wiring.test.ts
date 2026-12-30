@@ -105,20 +105,17 @@ describe("store scope", () => {
     for (const product of payload.products) expect(listed.has(product.id)).toBe(true);
   });
 
-  it("falls back to the master store for an unknown slug", async () => {
+  it("refuses an unknown shop instead of answering from the master catalogue", async () => {
     const { POST } = await freshRoute();
-    const message = "recommend something";
-    const scoped = await ask(
+    const { status, payload } = await ask(
       { POST },
-      { message, cartToken: nextCartToken() },
+      { message: "recommend something", cartToken: nextCartToken() },
       { "X-Store-Slug": "no-such-shop" },
     );
-    const master = await ask({ POST }, { message, cartToken: nextCartToken() });
-    expect(scoped.status).toBe(200);
-    expect(master.status).toBe(200);
-    expect(scoped.payload.products.map((product) => product.id)).toEqual(
-      master.payload.products.map((product) => product.id),
-    );
+    // The master store owns the catalogue but is not a public shop, so a stale or guessed
+    // address is a 404 rather than a shop's name over master prices.
+    expect(status).toBe(404);
+    expect(payload.error).toBe("That shop does not exist.");
   });
 
   it("answers a suspended store honestly instead of serving master data", async () => {

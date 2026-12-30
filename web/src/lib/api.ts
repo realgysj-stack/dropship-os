@@ -14,7 +14,10 @@ import type {
   ProductDetail,
   ProductListResponse,
   PublicStore,
+  ResolvedAddress,
+  StoreSummary,
 } from "./types";
+import { SLUG_RE, isReservedSegment, shopSlugFromPath } from "./paths";
 
 /** Build-time API host (see vite.config.ts). Falls back to the production backend. */
 const API_BASE = (typeof __API_BASE_URL__ === "string" ? __API_BASE_URL__ : "https://dropship-os.onrender.com").replace(
@@ -24,28 +27,34 @@ const API_BASE = (typeof __API_BASE_URL__ === "string" ? __API_BASE_URL__ : "htt
 
 export const CART_TOKEN_KEY = "dos_cart_token";
 
-const STORE_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+const STORE_SLUG_RE = SLUG_RE;
 
 const STORE_SLUG_KEY = "dos_store_slug";
 
 /**
- * The storefront the visitor is on, from `?store=`. The API resolves the store itself;
- * this only tells it which shop the request is for.
+ * The shop the visitor is on. The URL is the source of truth: `/<shop-slug>` and
+ * `/<shop-slug>/<product-slug>` name their shop in the first segment. That slug is
+ * remembered for the session so /cart, /checkout, /order and the assistant stay scoped
+ * to the same shop once the path stops carrying it.
  *
- * The slug is remembered for the session: internal links do not carry the query string, and
- * without this a shopper who clicked a product would silently fall back to the master store
- * and a different cart.
+ * Order of resolution: the path, then `?store=` (older shared links), then the stored
+ * value. The API resolves the store itself; this only tells it which shop to ask for.
  */
 export function currentStoreSlug(): string | null {
   if (typeof window === "undefined") return null;
   try {
+    const fromPath = shopSlugFromPath(window.location.pathname);
+    if (fromPath) {
+      window.sessionStorage.setItem(STORE_SLUG_KEY, fromPath);
+      return fromPath;
+    }
     const slug = (new URLSearchParams(window.location.search).get("store") ?? "").trim().toLowerCase();
-    if (STORE_SLUG_RE.test(slug)) {
+    if (slug && !isReservedSegment(slug) && STORE_SLUG_RE.test(slug)) {
       window.sessionStorage.setItem(STORE_SLUG_KEY, slug);
       return slug;
     }
     const stored = (window.sessionStorage.getItem(STORE_SLUG_KEY) ?? "").trim().toLowerCase();
-    return STORE_SLUG_RE.test(stored) ? stored : null;
+    return stored && !isReservedSegment(stored) && STORE_SLUG_RE.test(stored) ? stored : null;
   } catch {
     return null;
   }
@@ -95,15 +104,17 @@ type RequestOptions = {
   cartToken?: string;
   authToken?: string;
   signal?: AbortSignal;
+  /** Skip the X-Store-Slug header for network-wide endpoints (directory, code resolution). */
+  skipStoreHeader?: boolean;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, cartToken, authToken, signal } = options;
+  const { method = "GET", body, cartToken, authToken, signal, skipStoreHeader = false } = options;
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (cartToken) headers["X-Cart-Token"] = cartToken;
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
-  const storeSlug = currentStoreSlug();
+  const storeSlug = skipStoreHeader ? null : currentStoreSlug();
   if (storeSlug) headers["X-Store-Slug"] = storeSlug;
 
   let response: Response;
@@ -391,8 +402,27 @@ export function updateMerchantListing(
   });
 }
 
-/** Public identity of a shop, used by the post-purchase welcome page. */
+/** Public identity of a shop, used by the shop storefront and the post-purchase welcome page. */
 export async function getStoreProfile(slug: string, signal?: AbortSignal): Promise<PublicStore> {
-  const data = await request<{ store: PublicStore }>(`/api/stores/${encodeURIComponent(slug)}`, { signal });
+  const data = await request<{ store: PublicStore }>(`/api/stores/${encodeURIComponent(slug)}`, {
+    signal,
+    skipStoreHeader: true,
+  });
   return data.store;
+}
+
+/** Every live shop in the network, master store excluded. */
+export async function listStores(signal?: AbortSignal): Promise<StoreSummary[]> {
+  const data = await request<{ stores: StoreSummary[] }>("/api/stores", { signal, skipStoreHeader: true });
+  return Array.isArray(data.stores) ? data.stores : [];
+}
+
+/**
+ * Turns a share code (SHOP-003, ITEM-0007) into the canonical shop or product path.
+ * Used by /s/<code> addresses and by bare code segments.
+ */
+export function resolveAddress(ref: string, itemCode?: string, signal?: AbortSignal): Promise<ResolvedAddress> {
+  const base = `/api/resolve/${encodeURIComponent(ref)}`;
+  const path = itemCode ? `${base}/${encodeURIComponent(itemCode)}` : base;
+  return request<ResolvedAddress>(path, { skipStoreHeader: true, signal });
 }

@@ -8,11 +8,12 @@ export function NotFoundPage() {
         <p className="eyebrow">404</p>
         <h1 className="notfound-title">This page has wandered off.</h1>
         <p className="page-lede">
-          We couldn&rsquo;t find <code>{pathname}</code>. The catalogue is short, so try there, or head back home.
+          We couldn&rsquo;t find <code>{pathname}</code>. Every shop lives at its own address, so try the directory, or
+          head back home.
         </p>
         <div className="notfound-actions">
-          <Link to="/products" className="btn btn-solid btn-lg">
-            Shop the catalogue
+          <Link to="/shops" className="btn btn-solid btn-lg">
+            Browse the shops
           </Link>
           <Link to="/" className="btn btn-quiet btn-lg">
             Back home

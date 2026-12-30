@@ -106,10 +106,13 @@ describe("store-scoped cart", () => {
     expect(cart.store_id).toBe(storeId);
   });
 
-  it("still prices the master store from the catalogue", async () => {
+  it("refuses a cart request that names no shop", async () => {
+    // A cart belongs to the shop it was created in. With no shop there is nothing to price
+    // against, and the master catalogue is not a public fallback.
     const res = await addItem("cart-master-price-1", { productId: listedProductId, qty: 1 });
-    expect(res.status).toBe(200);
-    expect((await json(res)).cart.lines[0].unitPriceCents).toBe(masterPrice);
+    expect(res.status).toBe(404);
+    expect((await json(res)).error).toBe("That shop does not exist.");
+    expect(db().prepare("SELECT COUNT(*) AS n FROM carts WHERE token = ?").get("cart-master-price-1")).toEqual({ n: 0 });
   });
 });
 
@@ -144,18 +147,17 @@ describe("store-attributed orders", () => {
     expect(db().prepare("SELECT COUNT(*) AS n FROM store_listings WHERE product_id = ? AND price_cents = ?").get(listedProductId, 0)).toEqual({ n: 0 });
   });
 
-  it("attributes a master-store order to the master store", async () => {
+  it("refuses checkout for a cart with no shop behind it", async () => {
     const token = "cart-master-order-1";
-    expect((await addItem(token, { productId: listedProductId, qty: 1 })).status).toBe(200);
+    expect((await addItem(token, { productId: listedProductId, qty: 1 })).status).toBe(404);
     const res = await checkout(token);
-    expect(res.status).toBe(200);
-    const body = await json(res);
-    const order = db().prepare("SELECT store_id, store_ref FROM orders WHERE number = ?").get(body.order.number) as {
-      store_id: number;
-      store_ref: string;
-    };
-    expect(order.store_id).toBe(stores.getMasterStore().id);
-    expect(order.store_ref.startsWith("MASTER-STORE-")).toBe(true);
+    expect(res.status).toBe(404);
+    expect((await json(res)).error).toBe("That shop does not exist.");
+    // Nothing was ordered, so no order carries a master-store attribution.
+    const masterOrders = db()
+      .prepare("SELECT COUNT(*) AS n FROM orders WHERE store_id = ?")
+      .get(stores.getMasterStore().id) as { n: number };
+    expect(masterOrders.n).toBe(0);
   });
 
   it("refuses checkout when the listing was removed after the item was added", async () => {

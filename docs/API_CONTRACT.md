@@ -25,6 +25,11 @@ Base URL is injected at build time as `VITE_API_BASE_URL`
 
 ## Endpoints
 
+Every cart, checkout and assistant request also carries `X-Store-Slug` (a shop slug or code such as
+`STORE-003`). It names the shop the request is priced against. A missing or unknown shop is
+`404 { error: "That shop does not exist." }`: the master store is the internal catalogue owner, not
+a public shop, so there is deliberately no fallback to it.
+
 ### `GET /api/products?category=&sort=&q=`
 `{ products: Product[], categories: { name, count }[], total: number }`
 `Product = { id, slug, title, subtitle, hero, priceCents, compareAtCents|null, rating, reviews, inventory, category, badge|null }`
@@ -37,11 +42,13 @@ Base URL is injected at build time as `VITE_API_BASE_URL`
 ### `GET /api/policies/[slug]`
 `{ title, updatedAt, body: string[] }` (paragraphs). 404 → `{ error }`.
 
-### `GET /api/cart` (X-Cart-Token required)
+### `GET /api/cart` (X-Cart-Token and X-Store-Slug required)
 `{ cart: { lines: CartLine[], subtotalCents, discountCents, shippingCents, taxCents, totalCents,
 freeShippingThresholdCents, discountCode|null, discountMessage|null } }`
 `CartLine = { id, productId, slug, title, image, variantName, qty, unitPriceCents, lineTotalCents, inventory }`
-An unknown token returns an empty cart, never an error.
+An unknown token returns an empty cart, never an error. A cart is bound to the shop it was
+started in: reads, writes and checkout from a different `X-Store-Slug` return
+`409 { error }` rather than inheriting another shop's lines.
 
 ### `POST /api/cart/items` `{ productId, variantId?, qty }`
 Adds or increments; returns the same cart shape as `GET /api/cart`.
@@ -92,8 +99,9 @@ reimplemented. No tool accepts a price, stock level or discount amount as an arg
 #### Request
 
 `Content-Type: application/json`. Accepted headers: `Content-Type`, `X-Cart-Token`, `X-Store-Slug`.
-An `X-Store-Slug` header wins over a body `store` field; an unknown slug resolves to the master
-store, exactly as the products API does.
+An `X-Store-Slug` header wins over a body `store` field; either may be a shop slug or a shop code,
+and an unknown or invisible shop is a 404 rather than a fallback to the master store. A request that
+names no shop keeps the assistant's internal default, the platform catalogue.
 
 | field | type | notes |
 | --- | --- | --- |

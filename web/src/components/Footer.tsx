@@ -1,13 +1,13 @@
 import { Link } from "../router";
+import { BRAND_NAME, BRAND_WORDMARK } from "../lib/brand";
 
 const columns = [
   {
-    title: "Shop",
+    title: "Browse",
     links: [
-      { label: "All products", to: "/products" },
-      { label: "Best sellers", to: "/products?sort=rating" },
-      { label: "Newest", to: "/products?sort=newest" },
-      { label: "Under $75", to: "/products?sort=price-asc" },
+      { label: "All shops", to: "/shops" },
+      { label: "Open a shop", to: "/sell" },
+      { label: "Merchant sign in", to: "/merchant" },
     ],
   },
   {
@@ -25,8 +25,6 @@ const columns = [
       { label: "How we source", to: "/policies/sourcing" },
       { label: "Privacy", to: "/policies/privacy" },
       { label: "Terms", to: "/policies/terms" },
-      { label: "Sell on Elberto", to: "/sell" },
-      { label: "Merchant sign in", to: "/merchant" },
     ],
   },
 ];
@@ -37,11 +35,12 @@ export function Footer() {
       <div className="shell footer-grid">
         <div className="footer-brand">
           <p className="footer-wordmark">
-            Elberto<span className="wordmark-dot">.</span>
+            {BRAND_WORDMARK}
+            <span className="wordmark-dot">.</span>
           </p>
           <p className="footer-copy">
-            A small catalogue of considered goods from vetted makers. Every order routes to the warehouse that can
-            reach you fastest.
+            {BRAND_NAME} is a network of independent shopfronts sharing one carefully kept catalogue. Every order routes
+            to the warehouse that can reach you fastest.
           </p>
           <p className="footer-note">Carbon-neutral delivery · 30-day returns · Vetted suppliers only</p>
         </div>
@@ -61,7 +60,7 @@ export function Footer() {
       </div>
 
       <div className="shell footer-base">
-        <p>© {new Date().getFullYear()} Elberto Store. All prices in USD.</p>
+        <p>© {new Date().getFullYear()} {BRAND_NAME}. All prices in USD.</p>
         <p>
           <Link to="/policies/terms">Terms</Link>
           <span aria-hidden="true"> · </span>

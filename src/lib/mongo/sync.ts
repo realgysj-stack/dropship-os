@@ -43,7 +43,8 @@ async function withTimeout<T>(work: Promise<T>, ms: number, label: string): Prom
 
 function log(message: string, detail?: unknown): void {
   if (detail === undefined) console.log(`[mongo-sync] ${message}`);
-  else console.error(`[mongo-sync] ${message}`, detail instanceof Error ? detail.message : detail);
+  else if (detail instanceof Error) console.error(`[mongo-sync] ${message}`, detail.stack ?? detail.message, detail.cause ?? "");
+  else console.error(`[mongo-sync] ${message}`, detail);
 }
 
 /** Restore on an empty container, then keep snapshots flowing. Safe to call more than once. */
@@ -74,7 +75,10 @@ export async function bootMongoSync(): Promise<BootSummary> {
     }
   } catch (error) {
     log("Restore failed; continuing with the local database", error);
-    summary = { state: "failed", detail: error instanceof Error ? error.message : "Unknown error" };
+    // No snapshot loop after a failed restore: the database on disk is the seed, not the
+    // customer's data, so uploading it would overwrite the newest good snapshot and the next
+    // boot would restore an empty shop. Backups stay off until a restart restores cleanly.
+    return { state: "failed", detail: error instanceof Error ? error.message : "Unknown error" };
   }
 
   startSnapshotLoop();

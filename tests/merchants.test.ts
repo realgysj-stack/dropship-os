@@ -11,7 +11,7 @@ let meRoute: typeof import("@/app/api/merchants/me/route");
 let licenceRoute: typeof import("@/app/api/merchants/licence/route");
 let catalogueRoute: typeof import("@/app/api/merchants/catalogue/route");
 let listingRoute: typeof import("@/app/api/merchants/listings/[id]/route");
-let storeRoute: typeof import("@/app/api/stores/[slug]/route");
+let storeRoute: typeof import("@/app/api/stores/[address]/route");
 
 beforeAll(async () => {
   process.env.DATABASE_PATH = join(mkdtempSync(join(tmpdir(), "elberto-merchants-")), "test.db");
@@ -23,7 +23,7 @@ beforeAll(async () => {
   licenceRoute = await import("@/app/api/merchants/licence/route");
   catalogueRoute = await import("@/app/api/merchants/catalogue/route");
   listingRoute = await import("@/app/api/merchants/listings/[id]/route");
-  storeRoute = await import("@/app/api/stores/[slug]/route");
+  storeRoute = await import("@/app/api/stores/[address]/route");
 });
 
 const BASE = "http://localhost";
@@ -69,7 +69,7 @@ describe("self-serve shops", () => {
 
     // A pending shop is not publicly readable, so it cannot sell or be discovered.
     const before = await storeRoute.GET(get(`/api/stores/${created.store.slug}`), {
-      params: Promise.resolve({ slug: created.store.slug }),
+      params: Promise.resolve({ address: created.store.slug }),
     });
     expect(before.status).toBe(404);
 
@@ -77,7 +77,7 @@ describe("self-serve shops", () => {
     expect(paid.licence.status).toBe("paid");
 
     const after = await storeRoute.GET(get(`/api/stores/${created.store.slug}`), {
-      params: Promise.resolve({ slug: created.store.slug }),
+      params: Promise.resolve({ address: created.store.slug }),
     });
     expect(after.status).toBe(200);
     expect((await after.json()).store.name).toBe("Slow Sunday");

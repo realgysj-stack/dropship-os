@@ -9,7 +9,7 @@ import {
   readStoreSlug,
   writeCartDiscount,
 } from "@/lib/api";
-import { resolveStore } from "@/lib/stores";
+import { resolveNamedStore } from "@/lib/stores";
 import { evaluateDiscount } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +32,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const scope = cartScopeForToken(token, resolveStore(readStoreSlug(request)).id, true);
+    // The discount applies to one shop's cart, so the shop has to be named by the request.
+    const store = resolveNamedStore(readStoreSlug(request));
+    if (!store) return apiError("That shop does not exist.", 404);
+    const scope = cartScopeForToken(token, store.id, true);
     if (scope.crossStore) return apiError("This cart belongs to another store.", 409);
     const cartId = scope.cartId;
     if (cartId === null) return apiError("We couldn't load your cart. Please try again.", 500);

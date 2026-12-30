@@ -23,7 +23,10 @@ export function totalsFor(subtotal: number, applied: AppliedDiscount) {
   const base = Math.max(0, subtotal - discount);
   const waiveShipping = applied.kind === "shipping";
   const shipping = waiveShipping || subtotal === 0 || subtotal >= settings.freeShippingThreshold ? 0 : 695;
-  const tax = Math.round(base * (settings.taxRate / 100));
+  // Integer-first: dividing the rate before multiplying rounds a half cent down for rates
+  // like 7.25% (200 * 0.0725 is 14.499999999999998), while the discount path below already
+  // multiplies first and rounds half up. Both lines must round the same way.
+  const tax = Math.round((base * settings.taxRate) / 100);
   return { discount, shipping, tax, total: Math.max(0, base + shipping + tax) };
 }
 

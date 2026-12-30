@@ -11,12 +11,14 @@ import {
 import {
   addToCart as addToCartRequest,
   applyDiscountCode,
+  currentStoreSlug,
   errorMessage,
   getCart,
   isAbortError,
   removeCartLine,
   updateCartLine,
 } from "./api";
+import { useLocation } from "../router";
 import type { Cart } from "./types";
 
 type CartStatus = "loading" | "ready" | "error";
@@ -63,9 +65,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // The cart belongs to a shop, and the shop comes from the URL. Reloading on every
+  // navigation keeps the cart in step when a shopper moves between shopfronts.
+  const { pathname } = useLocation();
+  const scope = currentStoreSlug();
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, pathname, scope]);
 
   const addItem = useCallback(
     async (input: { productId: number; variantId?: number; qty: number }) => {

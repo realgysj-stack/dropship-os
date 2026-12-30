@@ -13,7 +13,7 @@ import {
   saveConversation,
   type AssistantConversationState,
 } from "@/lib/assistant-conversations";
-import { resolveStore } from "@/lib/stores";
+import { resolveNamedStore, resolveStore } from "@/lib/stores";
 import type { Store } from "@/lib/types";
 import { CORS_ORIGIN } from "@/lib/api";
 
@@ -258,15 +258,20 @@ function normaliseConversationId(value: unknown): string | null {
 }
 
 /**
- * The storefront slug: the header wins, the body `store` field is the fallback. `resolveStore`
- * maps an unknown slug onto the master store, exactly as the products API does, so a stale slug
- * never blanks the shop. A known but suspended store is still returned and refused by the caller.
+ * The storefront a turn belongs to: the header wins, the body `store` field is the fallback, and
+ * either may be a store slug or a store code.
+ *
+ * A named shop must exist. An unknown address is answered with a 404 rather than the platform
+ * catalogue, because the master store is not a public shop and a shopper must never be quoted its
+ * prices under a shop's name. A request that names no shop at all keeps the assistant's internal
+ * default — the platform catalogue owner — which is what the console and internal callers use. A
+ * known but suspended store is still returned and refused by the caller.
  */
-function resolveRequestStore(request: Request, bodyValue: unknown): Store {
+function resolveRequestStore(request: Request, bodyValue: unknown): Store | null {
   const fromHeader = request.headers.get("x-store-slug")?.trim() ?? "";
   const fromBody = typeof bodyValue === "string" ? bodyValue.trim() : "";
-  const slug = fromHeader || fromBody;
-  return resolveStore(slug || null);
+  const address = fromHeader || fromBody;
+  return address ? resolveNamedStore(address) : resolveStore(null);
 }
 
 /**
@@ -454,9 +459,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    // Every read below is store-scoped: an unknown slug resolves to the master store, while a
-    // known but suspended storefront is answered honestly instead of served master prices.
+    // Every read below is store-scoped. An unknown or invisible shop is refused outright, while
+    // a known but suspended storefront is answered honestly instead of served master prices.
     const store = resolveRequestStore(request, payload.store);
+    if (!store) return finish({ error: "That shop does not exist." }, 404, { intent: null, source: null });
     const storeSlug = store.slug || null;
     const storeUnavailable = !store.isMaster && store.status !== "active";
     let history = parseHistory(payload.history);

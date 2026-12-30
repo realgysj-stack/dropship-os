@@ -25,6 +25,15 @@ export function productCode(id: number): string {
   return `ELB-PROD-${String(id).padStart(4, "0")}`;
 }
 
+/**
+ * Readable code for one of a store's listings: the store code plus the listing id, so
+ * `STORE-003` selling listing 42 is item `STORE-003-0042`. The listing id is zero-padded to
+ * four digits and simply grows past them, which keeps older codes valid as a swap grows.
+ */
+export function storeItemCode(store: Pick<Store, "id" | "isMaster">, listingId: number): string {
+  return `${storeCode(store)}-${String(listingId).padStart(4, "0")}`;
+}
+
 function mapStore(row: Row): Store {
   return {
     id: n(row.id),
@@ -64,17 +73,78 @@ export function getMasterStore(): Store {
   return mapStore(row);
 }
 
+/** How a store code looks once normalised: `STORE-003`. The master store's code never matches. */
+const STORE_CODE_RE = /^store-(\d+)$/;
+
+/** The store id a readable store code names, or null when the text is not a store code. */
+export function parseStoreCode(code: string): number | null {
+  const match = STORE_CODE_RE.exec(code.trim().toLowerCase());
+  if (!match) return null;
+  const id = Number(match[1]);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 /**
- * Resolve a store from a client-supplied slug. Never trust a raw id from a request:
- * the slug is matched against the stores table and falls back to the master store, so a
- * shopper who sends nothing still sees the main shop.
+ * Resolve a public shop address, which is either a store slug or a store code, matched
+ * case-insensitively. Returns null for anything unknown — this never falls back to a default
+ * shop, and the master store is only returned when it is genuinely addressed.
+ */
+export function getStoreByAddress(address: string): Store | null {
+  const clean = address.trim().toLowerCase();
+  if (!clean) return null;
+  // Codes are checked before slugs: a code is this service's own canonical address, so it can
+  // never be shadowed by a merchant-chosen slug that happens to look like one.
+  const id = parseStoreCode(clean);
+  if (id !== null) {
+    const byCode = getStoreById(id);
+    // Re-derive the code so a gap in the id sequence cannot alias another store's address.
+    if (byCode && storeCode(byCode).toLowerCase() === clean) return byCode;
+    return null;
+  }
+  return getStoreBySlug(clean);
+}
+
+/**
+ * The shop a public storefront address names: a slug or store code, never the master store.
+ *
+ * The master store owns the catalogue and the internal cart, but it is not a public shop, so
+ * nothing addressable by a shopper can resolve to it. Callers still have to refuse a suspended
+ * store (`status !== "active"`); this only answers "is there such a shop at all".
+ */
+export function resolvePublicStore(address?: string | null): Store | null {
+  const clean = typeof address === "string" ? address.trim() : "";
+  if (!clean) return null;
+  const found = getStoreByAddress(clean);
+  return found && !found.isMaster ? found : null;
+}
+
+/**
+ * The store a client explicitly named, for the cart and checkout routes, which internal code
+ * (the assistant's in-process cart writes) calls with the platform store's own address.
+ *
+ * Unlike `resolveStore` this never guesses: a request that names nothing resolves to null, so a
+ * public caller can never reach a default shop, and an unknown address stays unknown. A known
+ * store is returned even when suspended, because the caller must answer that honestly rather
+ * than serve another shop's data.
+ */
+export function resolveNamedStore(address?: string | null): Store | null {
+  const clean = typeof address === "string" ? address.trim() : "";
+  return clean ? getStoreByAddress(clean) : null;
+}
+
+/**
+ * Resolve a store for internal use: the admin console and the assistant engine.
+ *
+ * A named store is always returned, even when suspended, so the caller can refuse it rather than
+ * silently sell the master catalogue under a merchant's address. With no name at all this is the
+ * platform catalogue owner (the master store), which is what the console and the assistant's
+ * no-storefront mode operate on. Public HTTP routes must not use this: they resolve a real shop
+ * through `resolvePublicStore` and answer 404 instead.
  */
 export function resolveStore(slug?: string | null): Store {
   const clean = typeof slug === "string" ? slug.trim().toLowerCase() : "";
   if (clean) {
-    // A known store is always returned, even when suspended: callers must refuse it rather
-    // than silently sell the master catalogue under a merchant's address.
-    const found = getStoreBySlug(clean);
+    const found = getStoreByAddress(clean);
     if (found) return found;
   }
   return getMasterStore();
@@ -213,6 +283,60 @@ export function countStoreListings(storeId: number): number {
   return n(row.c);
 }
 
+/** How many products a shop actually offers: visible listings of products still on sale. */
+export function countListedProducts(storeId: number): number {
+  const row = db()
+    .prepare(
+      `SELECT COUNT(*) AS c FROM store_listings sl JOIN products p ON p.id = sl.product_id
+       WHERE sl.store_id = ? AND sl.visible = 1 AND p.status = 'active'`,
+    )
+    .get(storeId) as Row;
+  return n(row.c);
+}
+
+/**
+ * The public shop directory: every active shopfront with the number of products it lists,
+ * ordered by name. The master store is the catalogue owner rather than a shop, so it is never
+ * listed, and a suspended or pending shop is not publicly discoverable.
+ */
+export function listPublicStores(): (Store & { itemCount: number })[] {
+  const rows = db()
+    .prepare(
+      `SELECT s.*, (
+         SELECT COUNT(*) FROM store_listings sl JOIN products p ON p.id = sl.product_id
+         WHERE sl.store_id = s.id AND sl.visible = 1 AND p.status = 'active'
+       ) AS item_count
+       FROM stores s
+       WHERE s.is_master = 0 AND s.status = 'active'
+       ORDER BY s.name COLLATE NOCASE, s.id`,
+    )
+    .all() as Row[];
+  return rows.map((row) => ({ ...mapStore(row), itemCount: n(row.item_count) }));
+}
+
+/**
+ * The product slug an item code points at inside one store, so a storefront can rewrite
+ * `/STORE-003-0042` to the canonical product address.
+ *
+ * The code must belong to this store, the listing must still be visible and its product on sale;
+ * anything else is null rather than a guess, which is what makes an unknown or foreign code a
+ * 404 instead of a redirect into another shop.
+ */
+export function getItemCodeProductSlug(store: Store, itemCode: string): string | null {
+  const prefix = `${storeCode(store).toLowerCase()}-`;
+  const clean = itemCode.trim().toLowerCase();
+  if (!clean.startsWith(prefix)) return null;
+  const listingId = Number(clean.slice(prefix.length));
+  if (!Number.isInteger(listingId) || listingId <= 0) return null;
+  const row = db()
+    .prepare(
+      `SELECT p.slug FROM store_listings sl JOIN products p ON p.id = sl.product_id
+       WHERE sl.id = ? AND sl.store_id = ? AND sl.visible = 1 AND p.status = 'active'`,
+    )
+    .get(listingId, store.id) as Row | undefined;
+  return row ? s(row.slug) : null;
+}
+
 /**
  * Add a master product to a store as a listing. Never copies the product row and never
  * touches its stock, so the catalogue stays the single source of truth.
@@ -265,6 +389,8 @@ export function createStore(input: {
     return { ok: false, error: "Use lowercase letters, numbers and dashes for the store address." };
   }
   if (!input.name.trim()) return { ok: false, error: "Give the store a name." };
+  // A slug that looks like a store code would shadow that code's canonical address.
+  if (parseStoreCode(slug) !== null) return { ok: false, error: "That store address is reserved." };
   if (getStoreBySlug(slug)) return { ok: false, error: "That store address is taken." };
   try {
     const info = db()

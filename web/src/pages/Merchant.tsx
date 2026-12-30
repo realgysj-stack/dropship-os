@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import { BASE_PATH, Link } from "../router";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { BASE_PATH, Link, useSearchParams } from "../router";
 import {
   ApiError,
   addMerchantListing,
@@ -141,7 +141,11 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
   const [state, setState] = useState<LoadState>({ status: "loading", data: null, error: "" });
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
-  const [view, setView] = useState<WorkshopView>("today");
+  const [flash, setFlash] = useState("");
+  /** `?setup=new` is the clean-slate door the first-store wizard opens. It starts on the shelf. */
+  const cleanSlate = useSearchParams().get("setup") === "new";
+  const [view, setView] = useState<WorkshopView>(cleanSlate ? "shelf" : "today");
+  const adding = useRef(new Set<number>());
 
   const load = useCallback(
     async (quiet = false) => {
@@ -191,16 +195,22 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
     }
   }
 
-  async function addListing(productId: number, priceCents: number) {
-    if (busy) return;
+  async function addListing(productId: number, priceCents: number, title: string): Promise<boolean> {
+    if (adding.current.has(productId)) return false;
+    adding.current.add(productId);
     setBusy(`add-${productId}`);
     setNotice("");
+    setFlash("");
     try {
       await addMerchantListing(token, productId, priceCents);
       await load(true);
+      setFlash(`${title} is on your shelf at ${money(priceCents)}.`);
+      return true;
     } catch (error) {
       setNotice(error instanceof ApiError ? error.message : "We couldn't add that product. Please try again.");
+      return false;
     } finally {
+      adding.current.delete(productId);
       setBusy("");
     }
   }
@@ -271,11 +281,11 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
     : listings.length === 0
       ? {
           eyebrow: "Step one",
-          title: "Put your first piece on the shelf",
-          body: "Choose something from the catalogue and set the price your customers pay. That is what turns a link into a shop.",
+          title: "Add your first piece from the catalogue",
+          body: "One tap adds a catalogue piece with the price already filled in. Change the price whenever you like.",
           action: (
             <button type="button" className="btn btn-solid btn-lg" onClick={() => setView("shelf")}>
-              Choose a product
+              Add your first piece
             </button>
           ),
         }
@@ -360,6 +370,10 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
               {notice}
             </p>
           ) : null}
+
+          <p className="workshop-flash" role="status" aria-live="polite">
+            {flash}
+          </p>
 
           {view === "today" ? (
             <>
@@ -456,7 +470,11 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
               <div className="merchant-card-head">
                 <div>
                   <h2 className="merchant-card-title">Your shelf</h2>
-                  <p className="merchant-card-note">Catalogue pieces you sell, at the price you chose.</p>
+                  <p className="merchant-card-note">
+                    {cleanSlate && !listings.length
+                      ? "Clean slate. Pick a few pieces — the price is filled in, one tap each."
+                      : "Catalogue pieces you sell, at the price you chose."}
+                  </p>
                 </div>
               </div>
 
@@ -475,14 +493,14 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
                 <p className="merchant-empty">
                   {unpaid
                     ? "Pay the licence, then choose what to sell."
-                    : "Shelf is empty. Add something from the catalogue below."}
+                    : "Nothing on the shelf yet. Pick anything from the catalogue below — one tap puts it on."}
                 </p>
               )}
 
               {paid ? (
                 <AddListing
                   items={catalogue.filter((item) => !item.listing)}
-                  busy={Boolean(busy.startsWith("add-"))}
+                  busyId={busy.startsWith("add-") ? Number(busy.slice(4)) : null}
                   onAdd={addListing}
                 />
               ) : null}
@@ -678,82 +696,122 @@ function ListingRow({
   );
 }
 
+/**
+ * Adding to the shelf should be one tap. Every catalogue piece arrives with its price
+ * already filled in, so the merchant only types when they actually want a different price,
+ * and "add a few" leans on the same per-item endpoint three times.
+ */
 function AddListing({
   items,
-  busy,
+  busyId,
   onAdd,
 }: {
-  items: { id: number; title: string; masterPriceCents: number }[];
-  busy: boolean;
-  onAdd: (productId: number, priceCents: number) => void;
+  items: { id: number; title: string; category: string; masterPriceCents: number }[];
+  busyId: number | null;
+  onAdd: (productId: number, priceCents: number, title: string) => Promise<boolean>;
 }) {
-  const selectId = useId();
-  const priceId = useId();
-  const [productId, setProductId] = useState("");
-  const [price, setPrice] = useState("");
+  const [prices, setPrices] = useState<Record<number, string>>({});
   const [error, setError] = useState("");
+  const [bulk, setBulk] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    const chosen = Number(productId);
-    const cents = Math.round(Number(price) * 100);
-    if (!Number.isInteger(chosen) || chosen <= 0) {
-      setError("Choose a product.");
-      return;
-    }
-    if (!Number.isFinite(cents) || cents <= 0) {
-      setError("Enter a price above zero.");
+  const visible = showAll ? items : items.slice(0, 5);
+
+  function priceOf(item: { id: number; masterPriceCents: number }): string {
+    return prices[item.id] ?? (item.masterPriceCents / 100).toFixed(2);
+  }
+
+  function centsOf(item: { id: number; masterPriceCents: number }): number | null {
+    const cents = Math.round(Number(priceOf(item)) * 100);
+    return Number.isFinite(cents) && cents > 0 ? cents : null;
+  }
+
+  async function addOne(item: { id: number; title: string; masterPriceCents: number }) {
+    const cents = centsOf(item);
+    if (cents === null) {
+      setError(`Enter a price above zero for ${item.title}.`);
       return;
     }
     setError("");
-    onAdd(chosen, cents);
-    setProductId("");
-    setPrice("");
+    await onAdd(item.id, cents, item.title);
+  }
+
+  async function addPicks() {
+    if (bulk) return;
+    setBulk(true);
+    setError("");
+    for (const item of items.slice(0, 3)) {
+      const cents = centsOf(item);
+      if (cents === null) {
+        setError(`Enter a price above zero for ${item.title}.`);
+        continue;
+      }
+      await onAdd(item.id, cents, item.title);
+    }
+    setBulk(false);
   }
 
   if (!items.length) return <p className="merchant-empty">Everything in the catalogue is already on your shelf.</p>;
 
   return (
-    <form className="shelf-add" onSubmit={submit}>
-      <div className="field">
-        <label className="field-label" htmlFor={selectId}>
-          Add from the catalogue
-        </label>
-        <select
-          id={selectId}
-          className="input"
-          value={productId}
-          onChange={(event) => setProductId(event.target.value)}
-        >
-          <option value="">Choose a piece…</option>
-          {items.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title} · catalogue {money(item.masterPriceCents)}
-            </option>
-          ))}
-        </select>
+    <div className="shelf-add">
+      <div className="shelf-add-head">
+        <div>
+          <h3 className="shelf-add-title">Add from the catalogue</h3>
+          <p className="merchant-card-note">Prices are filled in. Change one only if you want to.</p>
+        </div>
+        {items.length > 1 ? (
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => void addPicks()} disabled={bulk}>
+            {bulk ? "Adding…" : "Add our three picks"}
+          </button>
+        ) : null}
       </div>
-      <div className="field shelf-add-price">
-        <label className="field-label" htmlFor={priceId}>
-          Your price
-        </label>
-        <input
-          id={priceId}
-          className="input"
-          inputMode="decimal"
-          placeholder="0.00"
-          value={price}
-          onChange={(event) => setPrice(event.target.value)}
-        />
-      </div>
-      <button type="submit" className="btn btn-solid" disabled={busy}>
-        {busy ? "Adding…" : "Add to shelf"}
-      </button>
+
+      <ul className="shelf-picks">
+        {visible.map((item) => (
+          <li key={item.id} className="shelf-pick">
+            <div className="shelf-pick-copy">
+              <span className="shelf-pick-title">{item.title}</span>
+              <span className="merchant-list-sub">
+                {item.category} · catalogue {money(item.masterPriceCents)}
+              </span>
+            </div>
+            <div className="shelf-pick-price">
+              <label className="sr-only" htmlFor={`shelf-pick-${item.id}`}>
+                Your price for {item.title}
+              </label>
+              <span className="shelf-currency">$</span>
+              <input
+                id={`shelf-pick-${item.id}`}
+                className="input shelf-input"
+                inputMode="decimal"
+                value={priceOf(item)}
+                onChange={(event) => setPrices((current) => ({ ...current, [item.id]: event.target.value }))}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn btn-solid btn-sm"
+              disabled={busyId === item.id || bulk}
+              onClick={() => void addOne(item)}
+            >
+              {busyId === item.id ? "Adding…" : "Add"}
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {items.length > visible.length ? (
+        <button type="button" className="btn btn-quiet btn-sm shelf-more" onClick={() => setShowAll(true)}>
+          Show all {items.length} catalogue pieces
+        </button>
+      ) : null}
+
       {error ? (
         <p className="field-error shelf-error" role="alert">
           {error}
         </p>
       ) : null}
-    </form>
+    </div>
   );
 }

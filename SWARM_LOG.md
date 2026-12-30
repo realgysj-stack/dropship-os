@@ -458,3 +458,59 @@ Limitations left in place:
   rate limited, but the merchant UI still needs wiring.
 - Model identifiers in the catalogue will age. The custom model field is the escape hatch, and the
   test only asserts structure, not that a vendor still serves a given id.
+
+## Swarm record — store identity and storefront rework (2026-12-30)
+
+Mode: supercharge swarm (review hunters + fixers + verifiers). Repo: realgysj-stack/elberto-shops.
+Baseline commit: b2f3ca6. Runtime: Node v22.20.0 (project requires >=22; sandbox default is 20 and cannot build better-sqlite3).
+
+Baseline commands and results (clean clone at /tmp/baseline):
+- npm ci: pass
+- npm run typecheck: pass
+- npm test: pending
+- npm run build: pending
+- web build (npm run build in web/): pending
+
+Queue: SWARM_QUEUE.md, 240 jobs derived from 178 modules x 12 dimensions plus cross-cutting cells, risk-ranked.
+Active marker: .swarm-active.
+
+| id | job | area | status | started | last update | result |
+|---|---|---|---|---|---|---|
+| L1 | server store identity (master hidden, slug/code addressing, item codes, resolve API) | src/, tests/ | running | 16:28 | 16:30 | build agent |
+| L2 | storefront routing (brand landing, /<shop>, /<shop>/<item>, code redirects) | web/src | reported | 16:28 | 16:31 | build green, awaiting integration |
+| L3 | lazy first-store wizard and workshop | web/src/pages/{Welcome,Sell,Merchant}.tsx, workshop.css | running | 16:29 | 16:30 | build agent |
+
+### Round 1 findings (proven, awaiting fix)
+
+| id | severity | defect | evidence | status |
+|---|---|---|---|---|
+| F1 | low | admin database actions swallow Next redirect; unauthenticated POST returns `{error:"NEXT_REDIRECT"}` instead of redirect (src/app/actions/database.ts:18-27) | hunter reproduction in report; admin.ts:230 already rethrows | open |
+| F2 | low | listing price accepts boolean/array via Number() coercion, persists 1 or 50 (src/app/api/merchants/listings/[id]/route.ts:19, src/lib/merchants.ts:627) | Number(true)===1 passes guard | open |
+| F3 | major | `GET /api/products/[slug]` ignored store scope: master price served where shop charges listing price; unlisted products returned (src/app/api/products/[slug]/route.ts:14-18 at b2f3ca6) | price 3400 vs 4250, unlisted 200 | verify against L1 rewrite |
+| F4 | medium | `/scripts/reset-db.mjs` deletes whatever DATABASE_PATH names, no environment guard or confirmation | production reset removed file, exit 0 | open |
+| F5 | medium | shop page reports any load failure as "shop does not exist", hiding network error and retry reason (web/src/pages/Shop.tsx:120-133) | offline load renders "Shop not found" | open |
+| F6 | medium | admin walkthrough says run test buttons until connected, but 18 of 22 integrations have no automatic check and can never reach connected; chapter duration copy off by 3x | registry test:none + verify.ts:76-82 | open |
+
+Clean cells reported: admin auth surface, login redirect, cookie flags, action authorisation; cart item validation; catalogue list scoping and sort; store card empty/error states; resolve loops; setup checklist; integration guide anchors.
+
+| F7 | medium | Firebase auth SDK in the single entry chunk: every shop route parses 469KB/135KB gzip vs 348KB/100KB without it; no code splitting | measured vite build delta 121KB raw | open |
+| F8 | major | assistant grounding accepts stock/rating/review numbers belonging to a different product (global set, not per-product) | compare_products then "bottle has 187 in stock" served | open |
+| F9 | major | assistant grounding allows generic store money (shipping fee, free-shipping threshold, cart totals) inside a product-priced sentence | "bottle costs $6.95" served | open |
+| F10 | high | base path stripped twice: shop slug "elberto-shops" unreachable on Pages | readLocation then normalisePathname double strip | open |
+| F11 | medium | brand values disagree between apps; storefront index.html still says "Elberto Store" | src/lib/brand.ts vs web/src/lib/brand.ts | open |
+| F12 | medium | legacy /products and /track redirects now land on SPA 404 after catalogue removal | middleware 308 then no route | open |
+| F13 | major | reserved route names accepted as shop slugs: merchant called "Cart" gets unreachable /cart shop | slugify no reserved check | open |
+| F14 | minor | trailing-slash deep links 404 in SPA | readLocation does not trim trailing slash | open |
+| F15 | major | paid merchant returning via sign-in is shown "Pay the licence" again; licence step gated on store not licence.status | Sell.tsx:290, licence.status never read | open |
+| F16 | major | wizard "Start from scratch" resets nothing; no listing delete endpoint | Merchant.tsx:145-147, no DELETE route | open |
+| F17 | major | wizard asserts "Licence paid" and "address works" from URL alone, including failed lookups | Welcome.tsx:113,143 | open |
+| F18 | minor | look step promises a later theme change that no API can save | Welcome.tsx:115 | open |
+| F19 | minor | expired merchant session on licence step leaves a pay button that can only fail | Sell.tsx:203-204 | open |
+| F20 | minor | seeded orders stay unattributed: backfill marker set before seed creates orders; demo seeding can inject listings into a real merchant store at a demo slug | migrations.ts:71-81,122-142 | open |
+
+| F21 | blocker | Firebase session trusts an unverified email: ID token with email_verified=false gets a live merchant session for any address (src/app/api/merchants/session/route.ts:41-43) | repro returns 200 + working bearer token for victim email | open |
+| F22 | minor | staff login throttle refuses the correct password after 8 bad attempts, contradicting its own comment (src/lib/auth.ts:44-51) | repro login returns throttled for valid password | open |
+| F23 | low | catalogue 500 log carries no store or query context (src/app/api/products/route.ts:64) | captured console.error has no store | open |
+| F24 | medium | cart token insert failure swallowed with no log; storage errors look like a missing cart (src/lib/api.ts:120-128) | trigger abort gives 500 with zero log lines | open |
+| F25 | medium | stored-JSON parse failure logs no record/field and silently downgrades settings (tax, free-shipping threshold) (src/lib/queries.ts:17-26) | taxRate 20 -> 8 on corrupt settings row | open |
+| F26 | medium | cart refresh never aborts; late response from the previous shop overwrites the current shop's cart (web/src/lib/cart-context.tsx:54-74) | repro: 200-cent shop-b cart replaced by 100-cent shop-a cart | open |

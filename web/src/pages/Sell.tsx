@@ -294,7 +294,8 @@ export function SellPage() {
         <div>
           <h2 className="form-heading">Pay the licence</h2>
           <p className="form-note">
-            {store.name} is ready. One payment opens the doors and keeps them open.
+            {store.name} is ready. One payment opens the doors for good, then a short guided setup gets your first
+            shop ready.
           </p>
         </div>
       </div>
@@ -317,9 +318,9 @@ export function SellPage() {
       {noticeLine}
 
       <button type="button" className="btn btn-solid btn-lg btn-block" onClick={onPay} disabled={busy}>
-        {busy ? "Opening your shop…" : `Pay ${licence ? money(licence.feeCents) : "the licence"} and open`}
+        {busy ? "Opening your shop…" : `Pay ${licence ? money(licence.feeCents) : "the licence"} and start setup`}
       </button>
-      <p className="form-note">No subscription. The shop stays yours.</p>
+      <p className="form-note">No subscription. One step at a time from here.</p>
     </div>
   ) : null;
 
@@ -334,10 +335,12 @@ export function SellPage() {
         </h1>
         <p className="sell-lede">
           Pick a name, pay one small licence, and sell the Elberto catalogue from your own quiet corner of the
-          internet. No theme to fight, no stock to hold, no monthly rent.
+          internet. The licence is paid once, and a short guided setup then builds your first shop — one decision
+          per screen, nothing to hold in stock, no monthly rent.
         </p>
         <ul className="sell-points">
           <li>One-off licence. Nothing recurring.</li>
+          <li>A guided first-store setup the moment you pay.</li>
           <li>Your own prices, your own window.</li>
           <li>A private workshop with your own numbers.</li>
         </ul>

@@ -1,15 +1,27 @@
 import { Link } from "../router";
+import { currentStoreSlug } from "../lib/api";
 import { discountPercent, stockState } from "../lib/format";
+import { productPath } from "../lib/paths";
 import type { Product } from "../lib/types";
 import { Price, Stars } from "./ui";
 
-export function ProductCard({ product, priority = false }: { product: Product; priority?: boolean }) {
+export function ProductCard({
+  product,
+  priority = false,
+  shop,
+}: {
+  product: Product;
+  priority?: boolean;
+  /** The shop the card is being shown in. Defaults to the shop the URL points at. */
+  shop?: string | null;
+}) {
   const stock = stockState(product.inventory);
   const off = discountPercent(product.priceCents, product.compareAtCents);
+  const href = productPath(shop ?? currentStoreSlug(), product.slug);
 
   return (
     <article className={`card${stock.purchasable ? "" : " card-out"}`}>
-      <Link to={`/products/${product.slug}`} className="card-media" tabIndex={-1} aria-hidden="true">
+      <Link to={href} className="card-media" tabIndex={-1} aria-hidden="true">
         <img
           src={product.hero}
           alt=""
@@ -30,7 +42,7 @@ export function ProductCard({ product, priority = false }: { product: Product; p
       <div className="card-body">
         <p className="card-cat">{product.category}</p>
         <h3 className="card-title">
-          <Link to={`/products/${product.slug}`}>{product.title}</Link>
+          <Link to={href}>{product.title}</Link>
         </h3>
         <p className="card-sub">{product.subtitle}</p>
         <div className="card-rating">

@@ -1,0 +1,562 @@
+/* ===========================================================================
+   First-store wizard + workshop refinements
+   Loaded once from main.tsx, after styles.css, so it can refine without
+   touching the shared sheet. Every rule is scoped to the wizard or to the
+   workshop controls it sharpens.
+   =========================================================================== */
+
+/* ------------------------------------------------------------ wizard shell ---- */
+
+.wiz-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 18px;
+}
+
+.wiz-progress-text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.wiz-progress-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wiz-progress-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.wiz-progress-dot.is-done {
+  border-color: var(--crimson);
+  background: var(--crimson);
+  color: var(--on-accent);
+}
+
+.wiz-progress-dot.is-now {
+  border-color: var(--crimson-text);
+  color: var(--crimson-text);
+  box-shadow: inset 0 0 0 1px var(--crimson-text);
+}
+
+.wiz-title {
+  max-width: 30ch;
+}
+
+.wiz-title:focus {
+  outline: none;
+}
+
+.wiz-title:focus-visible {
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 4px;
+}
+
+.wiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: clamp(16px, 3vw, 28px);
+}
+
+.wiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.wiz-actions .wiz-primary {
+  flex: 1 1 200px;
+}
+
+.wiz-inline-note {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.wiz-back {
+  margin-top: 20px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.wiz-back:hover {
+  color: var(--text);
+}
+
+.wiz-status {
+  min-height: 0;
+  margin-top: 14px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.wiz-status:empty {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ facts ---- */
+
+.wiz-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+}
+
+.wiz-fact {
+  display: grid;
+  grid-template-columns: minmax(84px, 128px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.wiz-fact:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.wiz-fact:first-child {
+  padding-top: 0;
+}
+
+.wiz-fact dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wiz-fact dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  min-width: 0;
+}
+
+.wiz-fact-value {
+  min-width: 0;
+  color: var(--text);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.wiz-mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  letter-spacing: 0.01em;
+}
+
+.wiz-fact-note {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.wiz-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wiz-copy-status {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.wiz-copy-status:empty {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ themes ---- */
+
+.wiz-themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wiz-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  min-height: var(--tap);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.wiz-theme:hover {
+  border-color: var(--text-muted);
+}
+
+.wiz-theme.is-active {
+  border-color: var(--crimson-text);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--crimson-text);
+}
+
+.wiz-theme-swatch {
+  display: block;
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-pill);
+}
+
+.wiz-theme-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.wiz-theme-note {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.wiz-theme-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid;
+  border-radius: var(--radius);
+}
+
+.wiz-preview-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.wiz-preview-note {
+  margin: 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+.wiz-preview-swatches {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.wiz-preview-swatches span {
+  display: block;
+  width: 34px;
+  height: 18px;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+}
+
+/* ------------------------------------------------------------------- items ---- */
+
+.wiz-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wiz-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.wiz-item:first-child {
+  padding-top: 0;
+}
+
+.wiz-item:last-child {
+  border-bottom: 0;
+}
+
+.wiz-item-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.wiz-item-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wiz-item-meta {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ finish ---- */
+
+.wiz-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.wiz-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wiz-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.wiz-choice:hover {
+  border-color: var(--crimson-text);
+  background: var(--surface-3);
+}
+
+.wiz-choice:focus-visible {
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 3px;
+}
+
+.wiz-choice-title {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.wiz-choice-note {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------- workshop ---- */
+
+.workshop-flash {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--success);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--success);
+  font-size: 0.875rem;
+}
+
+.workshop-flash:empty {
+  display: none;
+}
+
+/* the shelf's add block is now a list of one-tap rows, not a single form */
+.shelf-add {
+  display: block;
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
+.shelf-add-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.shelf-add-title {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.shelf-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shelf-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.shelf-pick:last-child {
+  border-bottom: 0;
+}
+
+.shelf-pick-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.shelf-pick-title {
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.shelf-pick-price {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shelf-pick .shelf-input {
+  min-height: var(--tap);
+}
+
+.shelf-more {
+  margin-top: 12px;
+}
+
+/* --------------------------------------------------------------- narrow ---- */
+
+@media (max-width: 640px) {
+  .wiz-themes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wiz-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .wiz-fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .wiz-fact dt {
+    font-size: 0.6875rem;
+  }
+
+  .wiz-actions .wiz-primary {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .wiz-actions .btn {
+    width: 100%;
+  }
+
+  .shelf-pick {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .shelf-pick .btn {
+    justify-self: start;
+  }
+
+  .shelf-add-head {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 380px) {
+  .wiz-progress {
+    gap: 8px 10px;
+  }
+
+  .wiz-progress-dot {
+    width: 22px;
+    height: 22px;
+  }
+
+  .wiz-theme,
+  .wiz-choice {
+    padding: 12px;
+  }
+
+  .wiz-fact-value {
+    font-size: 0.875rem;
+  }
+}
+
+/* ------------------------------------------------------------- motion ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  .wiz-theme,
+  .wiz-choice {
+    transition: none;
+  }
+}

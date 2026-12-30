@@ -1,14 +1,14 @@
 import { Link, useLocation } from "../router";
-import { STORE_NAME } from "../lib/brand";
+import { BRAND_NAME } from "../lib/brand";
 import { useCart } from "../lib/cart-context";
-import { listProducts } from "../lib/api";
-import { useAsyncData } from "../lib/use-async-data";
+import { shopSlugFromPath } from "../lib/paths";
 
 export function Header() {
   const { itemCount } = useCart();
   const { pathname } = useLocation();
-  const catalogue = useAsyncData((signal) => listProducts({ signal }), []);
-  const categories = (catalogue.data?.categories ?? []).slice(0, 3);
+  // A shop is whatever the URL names in its first segment — never a remembered value,
+  // so the nav on / or /shops never pretends to be inside a shop.
+  const shopSlug = shopSlugFromPath(pathname);
 
   return (
     <header className="site-header">
@@ -28,7 +28,7 @@ export function Header() {
 
       <div className="masthead">
         <div className="shell masthead-inner">
-          <Link to="/" className="wordmark" aria-label={`${STORE_NAME}, home`}>
+          <Link to="/" className="wordmark" aria-label={`${BRAND_NAME}, home`}>
             <svg className="wordmark-crown" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M3.2 8.2l4.6 3.2L12 4.8l4.2 6.6 4.6-3.2-1.5 9.1a1.6 1.6 0 0 1-1.6 1.3H6.3a1.6 1.6 0 0 1-1.6-1.3z" fill="currentColor" />
               <circle cx="12" cy="16.4" r="1.15" fill="var(--bg)" />
@@ -37,14 +37,14 @@ export function Header() {
           </Link>
 
           <nav className="primary-nav" aria-label="Primary">
-            <Link to="/products" aria-current={pathname === "/products" ? "page" : undefined}>
-              Shop all
-            </Link>
-            {categories.map((category) => (
-              <Link key={category.name} to={`/products?category=${encodeURIComponent(category.name)}`}>
-                {category.name}
+            {shopSlug ? (
+              <Link to={`/${shopSlug}`} aria-current={pathname === `/${shopSlug}` ? "page" : undefined}>
+                Shop all
               </Link>
-            ))}
+            ) : null}
+            <Link to="/shops" aria-current={pathname === "/shops" ? "page" : undefined}>
+              Shops
+            </Link>
             <Link to="/policies/shipping">Shipping</Link>
             <Link to="/sell" aria-current={pathname === "/sell" ? "page" : undefined}>
               Open a shop
@@ -52,8 +52,8 @@ export function Header() {
           </nav>
 
           <div className="masthead-actions">
-            <Link to="/products" className="nav-shop">
-              Shop
+            <Link to={shopSlug ? `/${shopSlug}` : "/shops"} className="nav-shop">
+              {shopSlug ? "Shop" : "Shops"}
             </Link>
             <Link
               to="/cart"

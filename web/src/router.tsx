@@ -111,7 +111,7 @@ export function Link({
   );
 }
 
-/** Matches `/products/:slug` style patterns against the current pathname. */
+/** Matches `/shop/:slug` style patterns against the current pathname. */
 export function matchPath(pattern: string, pathname: string): Record<string, string> | null {
   const patternParts = pattern.split("/").filter(Boolean);
   const pathParts = pathname.split("/").filter(Boolean);

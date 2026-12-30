@@ -101,3 +101,20 @@ describe("discount evaluation", () => {
     expect(evaluateDiscount("BOOM", 10000).amount).toBe(10000);
   });
 });
+
+describe("tax rounding", () => {
+  it("rounds a half cent up at a fractional rate", () => {
+    const original = db().prepare("SELECT value FROM settings WHERE key = 'store'").get() as { value: string } | undefined;
+    db()
+      .prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('store', ?)")
+      .run(JSON.stringify({ taxRate: 7.25, freeShippingThreshold: 7500 }));
+    try {
+      const totals = totalsFor(200, evaluateDiscount(null, 200));
+      expect(totals.tax).toBe(15);
+      expect(totals.total).toBe(910);
+    } finally {
+      if (original) db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('store', ?)").run(original.value);
+      else db().prepare("DELETE FROM settings WHERE key = 'store'").run();
+    }
+  });
+});

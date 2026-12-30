@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "../router";
-import { getOrder } from "../lib/api";
+import { currentStoreSlug, getOrder } from "../lib/api";
+import { shopHomePath } from "../lib/paths";
 import { useAsyncData } from "../lib/use-async-data";
 import { formatDate, formatDateTime, money } from "../lib/format";
 import { ErrorNotice, PageLoading } from "../components/ui";
@@ -27,6 +28,16 @@ export function OrderPage({ number }: { number: string }) {
   const historyState = readHistoryState();
   const [email, setEmail] = useState(historyState?.email ?? "");
   const [submittedEmail, setSubmittedEmail] = useState(historyState?.email ?? "");
+  // The page stays mounted when the shopper moves between order numbers, so the email from the
+  // previous order (kept in history state) has to be dropped when the number changes.
+  const [lastNumber, setLastNumber] = useState(number);
+  const [attempt, setAttempt] = useState(0);
+  if (lastNumber !== number) {
+    setLastNumber(number);
+    setEmail(historyState?.email ?? "");
+    setSubmittedEmail(historyState?.email ?? "");
+    setAttempt(0);
+  }
 
   if (number === "lookup") {
     return <OrderLookupForm />;
@@ -87,9 +98,17 @@ export function OrderPage({ number }: { number: string }) {
     <OrderResult
       number={number}
       email={submittedEmail}
+      attempt={attempt}
       justPlaced={Boolean(historyState?.justPlaced)}
       onChangeEmail={(next: string) => {
-        setSubmittedEmail(next);
+        // Retrying with the same address must still re-request the order, so it bumps a nonce
+        // instead of setting an identical email.
+        if (next === submittedEmail) setAttempt((value) => value + 1);
+        else {
+          setSubmittedEmail(next);
+          setEmail(next);
+          setAttempt(0);
+        }
       }}
     />
   );
@@ -98,15 +117,21 @@ export function OrderPage({ number }: { number: string }) {
 function OrderResult({
   number,
   email,
+  attempt,
   justPlaced,
   onChangeEmail,
 }: {
   number: string;
   email: string;
+  attempt: number;
   justPlaced: boolean;
   onChangeEmail: (email: string) => void;
 }) {
-  const order = useAsyncData(() => getOrder(number, email).then((response) => response.order), [number, email]);
+  const order = useAsyncData(() => getOrder(number, email).then((response) => response.order), [
+    number,
+    email,
+    attempt,
+  ]);
 
   if (order.status === "loading") {
     return (
@@ -252,7 +277,7 @@ function OrderResult({
         </div>
 
         <div className="order-actions">
-          <Link to="/products" className="btn btn-solid">
+          <Link to={shopHomePath(currentStoreSlug())} className="btn btn-solid">
             Keep shopping
           </Link>
           <Link to="/policies/returns" className="btn btn-quiet">

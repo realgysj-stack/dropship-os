@@ -8,7 +8,8 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { bootMongoSync } = await import("./lib/mongo/sync");
   const summary = await bootMongoSync();
-  if (summary.state !== "skipped") {
-    console.log(`[mongo-sync] boot: ${summary.state} — ${summary.detail}`);
-  }
+  // Log every outcome, including "skipped": a missing MONGODB_URI disables backups entirely,
+  // and that is exactly the case an operator needs to see in the deploy logs.
+  if (summary.state === "failed") console.error(`[mongo-sync] boot: ${summary.state} — ${summary.detail}`);
+  else console.log(`[mongo-sync] boot: ${summary.state} — ${summary.detail}`);
 }
