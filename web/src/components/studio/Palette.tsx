@@ -17,6 +17,7 @@ import { SectionThumb } from "./SectionThumb";
 /** Palette groups, in the order they are shown. Types not listed here are simply not offered. */
 const GROUPS: { title: string; types: string[] }[] = [
   { title: "Commerce", types: ["hero", "featured", "catalogue", "categories"] },
+  { title: "Design", types: ["designCanvas"] },
   { title: "Content", types: ["richText", "splitFeature", "imageBanner", "gallery", "stats", "faq"] },
   { title: "Social", types: ["testimonials", "logoStrip", "newsletter", "footer"] },
   { title: "Notice", types: ["announcement"] },
