@@ -80,7 +80,7 @@ describe("store layout validation", () => {
         reduceMotion: true,
         contentWidth: "wide",
         sectionSpacing: "airy",
-        backgroundEffect: "creator-glow",
+        backgroundEffect: "ignacio-flame",
       },
       sections: [],
     });
@@ -91,7 +91,7 @@ describe("store layout validation", () => {
     expect(result.layout.theme.reduceMotion).toBe(true);
     expect(result.layout.theme.contentWidth).toBe("wide");
     expect(result.layout.theme.sectionSpacing).toBe("airy");
-    expect(result.layout.theme.backgroundEffect).toBe("creator-glow");
+    expect(result.layout.theme.backgroundEffect).toBe("ignacio-flame");
   });
 
   it("rejects invalid accessibility and layout settings", () => {
