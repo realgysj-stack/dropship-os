@@ -367,6 +367,11 @@ export type LayoutTheme = {
   font: "sans" | "serif" | "mono";
   radius: "sharp" | "soft" | "round";
   density: "compact" | "comfortable";
+  contentWidth: "standard" | "wide" | "full";
+  sectionSpacing: "tight" | "balanced" | "airy";
+  textScale: "normal" | "large" | "largest";
+  contrast: "standard" | "high";
+  reduceMotion: boolean;
 };
 
 export type LayoutListItem = Record<string, string | number | boolean>;

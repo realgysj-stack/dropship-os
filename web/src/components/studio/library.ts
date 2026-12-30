@@ -14,7 +14,7 @@ export type PageBlueprint = {
   name: string;
   description: string;
   tone: string;
-  theme: StoreLayout["theme"];
+  theme: Partial<StoreLayout["theme"]>;
   sections: { type: string; props?: Record<string, LayoutPropValue> }[];
 };
 
@@ -280,7 +280,19 @@ export const PAGE_BLUEPRINTS: PageBlueprint[] = [
 export function buildBlueprintLayout(blueprint: PageBlueprint): StoreLayout {
   return {
     version: 1,
-    theme: { ...blueprint.theme },
+    theme: {
+      accent: "",
+      mode: "light",
+      font: "sans",
+      radius: "soft",
+      density: "comfortable",
+      contentWidth: "standard",
+      sectionSpacing: "balanced",
+      textScale: "normal",
+      contrast: "standard",
+      reduceMotion: false,
+      ...blueprint.theme,
+    },
     chrome: { headerLinks: [], footerLinks: [], footerNote: "", showStoreName: false, showCart: false, showChannelSwitcher: false },
     sections: blueprint.sections.map((entry, index) => ({
       id: `${entry.type.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${String(index + 1).padStart(2, "0")}`,

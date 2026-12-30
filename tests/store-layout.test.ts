@@ -27,6 +27,13 @@ describe("store layout validation", () => {
     expect(layout.version).toBe(layoutLib.LAYOUT_VERSION);
     expect(layout.sections).toEqual([]);
     expect(layout.theme).toEqual(layoutLib.DEFAULT_LAYOUT_THEME);
+    expect(layout.theme).toMatchObject({
+      contentWidth: "standard",
+      sectionSpacing: "balanced",
+      textScale: "normal",
+      contrast: "standard",
+      reduceMotion: false,
+    });
     expect(layout.chrome).toEqual({
       headerLinks: [],
       footerLinks: [],
@@ -52,6 +59,49 @@ describe("store layout validation", () => {
     expect(result.layout.chrome.showStoreName).toBe(false);
     expect(result.layout.chrome.showCart).toBe(false);
     expect(result.layout.chrome.showChannelSwitcher).toBe(false);
+  });
+
+  it("fills safe accessibility and responsive defaults for older saved layouts", () => {
+    const result = layoutLib.validateLayout({ sections: [] });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.layout.theme.contentWidth).toBe("standard");
+    expect(result.layout.theme.sectionSpacing).toBe("balanced");
+    expect(result.layout.theme.textScale).toBe("normal");
+    expect(result.layout.theme.contrast).toBe("standard");
+    expect(result.layout.theme.reduceMotion).toBe(false);
+  });
+
+  it("validates and stores accessible design settings", () => {
+    const result = layoutLib.validateLayout({
+      theme: {
+        textScale: "largest",
+        contrast: "high",
+        reduceMotion: true,
+        contentWidth: "wide",
+        sectionSpacing: "airy",
+      },
+      sections: [],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.layout.theme.textScale).toBe("largest");
+    expect(result.layout.theme.contrast).toBe("high");
+    expect(result.layout.theme.reduceMotion).toBe(true);
+    expect(result.layout.theme.contentWidth).toBe("wide");
+    expect(result.layout.theme.sectionSpacing).toBe("airy");
+  });
+
+  it("rejects invalid accessibility and layout settings", () => {
+    for (const theme of [
+      { textScale: "huge" },
+      { contrast: "maximum" },
+      { contentWidth: "ultra" },
+      { sectionSpacing: "random" },
+      { reduceMotion: "yes" },
+    ]) {
+      expect(layoutLib.validateLayout({ theme, sections: [] }).ok).toBe(false);
+    }
   });
 
   it("validates and saves merchant-owned header and footer links", () => {

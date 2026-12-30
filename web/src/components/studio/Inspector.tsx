@@ -2,7 +2,7 @@ import { useId } from "react";
 import type { FieldSpec } from "./section-catalogue";
 import { SECTION_BY_TYPE } from "./section-catalogue";
 import type { LayoutEditor } from "./use-layout-editor";
-import type { LayoutPropValue, LayoutSection, LayoutTheme } from "../../lib/types";
+import type { LayoutPropValue, LayoutSection } from "../../lib/types";
 
 /**
  * The right-hand inspector for the storefront studio. It is a pure view over `LayoutEditor`: every
@@ -267,89 +267,6 @@ function SectionGroup({ editor, section }: { editor: LayoutEditor; section: Layo
   );
 }
 
-function ThemeGroup({ editor }: { editor: LayoutEditor }) {
-  const baseId = useId();
-  const theme = editor.layout.theme;
-  const accentId = `${baseId}-accent`;
-  const accentHelpId = `${baseId}-accent-help`;
-  const modeId = `${baseId}-mode`;
-  const fontId = `${baseId}-font`;
-  const radiusId = `${baseId}-radius`;
-  const densityId = `${baseId}-density`;
-
-  return (
-    <details className="st-group" open>
-      <summary>Page theme</summary>
-      <div className="st-field">
-        <label htmlFor={accentId}>Accent colour</label>
-        <input
-          id={accentId}
-          className="st-input"
-          type="text"
-          placeholder="#e11d2a"
-          value={theme.accent}
-          aria-describedby={accentHelpId}
-          onChange={(event) => editor.updateTheme({ accent: event.target.value })}
-        />
-        <p className="st-help" id={accentHelpId}>
-          Leave blank to use the shop colour.
-        </p>
-      </div>
-      <div className="st-field">
-        <label htmlFor={modeId}>Mode</label>
-        <select
-          id={modeId}
-          className="st-input"
-          value={theme.mode}
-          onChange={(event) => editor.updateTheme({ mode: event.target.value as LayoutTheme["mode"] })}
-        >
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </div>
-      <div className="st-field">
-        <label htmlFor={fontId}>Typeface</label>
-        <select
-          id={fontId}
-          className="st-input"
-          value={theme.font}
-          onChange={(event) => editor.updateTheme({ font: event.target.value as LayoutTheme["font"] })}
-        >
-          <option value="sans">Sans</option>
-          <option value="serif">Serif</option>
-          <option value="mono">Mono</option>
-        </select>
-      </div>
-      <div className="st-field">
-        <label htmlFor={radiusId}>Corners</label>
-        <select
-          id={radiusId}
-          className="st-input"
-          value={theme.radius}
-          onChange={(event) => editor.updateTheme({ radius: event.target.value as LayoutTheme["radius"] })}
-        >
-          <option value="sharp">Sharp</option>
-          <option value="soft">Soft</option>
-          <option value="round">Round</option>
-        </select>
-      </div>
-      <div className="st-field">
-        <label htmlFor={densityId}>Density</label>
-        <select
-          id={densityId}
-          className="st-input"
-          value={theme.density}
-          onChange={(event) => editor.updateTheme({ density: event.target.value as LayoutTheme["density"] })}
-        >
-          <option value="compact">Compact</option>
-          <option value="comfortable">Comfortable</option>
-        </select>
-      </div>
-    </details>
-  );
-}
-
-
 function ChromeLinksField({
   editor,
   group,
@@ -496,7 +413,6 @@ export function Inspector({ editor }: { editor: LayoutEditor }) {
         <p className="st-inspector-empty">
           Select a section on the page to edit it, or add one from the elements panel.
         </p>
-        <ThemeGroup editor={editor} />
         <StoreChromeGroup editor={editor} />
       </div>
     );
@@ -529,7 +445,6 @@ export function Inspector({ editor }: { editor: LayoutEditor }) {
       ))}
 
       <SectionGroup editor={editor} section={section} />
-      <ThemeGroup editor={editor} />
       <StoreChromeGroup editor={editor} />
     </div>
   );
