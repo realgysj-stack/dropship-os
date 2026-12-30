@@ -159,10 +159,13 @@ CREATE INDEX IF NOT EXISTS idx_assistant_conv_expiry ON assistant_conversations(
 -- schema exec, and that error rethrows out of the database open, failing every request. Only the
 -- rows that break the pairing are touched, and only the newest row of each pair survives: that is
 -- the row a new conversation for the cart would have left behind, because insertFresh deletes the
--- cart's previous conversation whenever one starts. Pairings that are already unique, every row
--- with a null cart token and every other statement in this file are left exactly as they are.
+-- cart's previous conversation whenever one starts. Rows with a null store are skipped entirely:
+-- SQLite treats nulls as distinct in the index below, so they never break the pairing and must
+-- not be collapsed. Pairings that are already unique, every row with a null cart token and every
+-- other statement in this file are left exactly as they are.
 DELETE FROM assistant_conversations
   WHERE cart_token IS NOT NULL
+    AND store_id IS NOT NULL
     AND rowid NOT IN (
       SELECT rowid FROM (
         SELECT rowid AS rowid,
@@ -171,7 +174,7 @@ DELETE FROM assistant_conversations
                  ORDER BY expires_at DESC, updated_at DESC, created_at DESC, rowid DESC
                ) AS rn
           FROM assistant_conversations
-         WHERE cart_token IS NOT NULL
+         WHERE cart_token IS NOT NULL AND store_id IS NOT NULL
       )
       WHERE rn = 1
     );

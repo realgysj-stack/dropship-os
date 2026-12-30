@@ -1,5 +1,6 @@
+import { isIP } from "node:net";
 import { apiError, json, preflightResponse, readJsonBody } from "@/lib/api";
-import { signupMerchant } from "@/lib/merchants";
+import { signupMerchant, signupRateLimited } from "@/lib/merchants";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -10,6 +11,14 @@ export const OPTIONS = preflightResponse;
  */
 export async function POST(request: Request) {
   try {
+    // Only a well-formed address may mint a fresh bucket; junk headers share one, so a
+    // caller cannot escape the limit by rotating values.
+    const hops = (request.headers.get("x-forwarded-for") ?? "").split(",").map((hop) => hop.trim()).filter(Boolean);
+    const forwarded = hops.length > 0 && hops.every((hop) => isIP(hop) !== 0) ? hops[0] : "";
+    const caller = forwarded || (isIP(request.headers.get("x-real-ip")?.trim() ?? "") !== 0 ? request.headers.get("x-real-ip")!.trim() : "");
+    if (signupRateLimited(caller)) {
+      return apiError("Too many shops opened from here. Try again in a few minutes.", 429);
+    }
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return parsed.response;
     const { storeName, email, password, name } = parsed.body;
@@ -21,7 +30,8 @@ export async function POST(request: Request) {
       name: typeof name === "string" ? name : "",
     });
     if (!result.ok) {
-      return apiError(result.error, Object.keys(result.fieldErrors ?? {}).length ? 422 : 400, result.fieldErrors);
+      // Field errors are the caller's fault (422); anything else came from our side (500).
+      return apiError(result.error, Object.keys(result.fieldErrors ?? {}).length ? 422 : 500, result.fieldErrors);
     }
     return json(result.value, 201);
   } catch (error) {

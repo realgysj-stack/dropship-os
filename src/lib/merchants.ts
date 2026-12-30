@@ -25,6 +25,9 @@ export function licenceFeeCents(): number {
 
 const SESSION_DAYS = 30;
 
+/** Spend the same hashing work on an unknown email so login timing cannot confirm accounts. */
+const DUMMY_HASH = hashPassword("merchant-timing-equaliser-not-a-real-password");
+
 export type Merchant = { id: number; email: string; name: string; storeId: number };
 
 export type Licence = {
@@ -165,8 +168,22 @@ function throttled(key: string): boolean {
   return entry.count >= MAX_ATTEMPTS;
 }
 
+/** Drop expired keys rather than wiping every throttle, which would reset live limits. */
+function prune(map: Map<string, Attempt>, windowMs: number = WINDOW_MS) {
+  const now = Date.now();
+  for (const [key, entry] of map) {
+    if (now - entry.first > windowMs) map.delete(key);
+  }
+  // Still over the cap: evict the oldest buckets, never the whole map, so a flood of
+  // new keys cannot reset a live lockout on somebody else's account.
+  for (const key of map.keys()) {
+    if (map.size <= 5000) break;
+    map.delete(key);
+  }
+}
+
 function recordFailure(key: string) {
-  if (attempts.size > 5000) attempts.clear();
+  if (attempts.size > 5000) prune(attempts);
   const entry = attempts.get(key);
   if (!entry || Date.now() - entry.first > WINDOW_MS) attempts.set(key, { count: 1, first: Date.now() });
   else entry.count += 1;
@@ -185,8 +202,10 @@ export function signupMerchant(input: SignupInput): Result<{ token: string; merc
 
   const fieldErrors: Record<string, string> = {};
   if (storeName.length < 2 || storeName.length > 60) fieldErrors.storeName = "Use a shop name between 2 and 60 characters.";
-  if (!EMAIL_RE.test(email)) fieldErrors.email = "Enter a valid email address.";
+  if (!EMAIL_RE.test(email) || email.length > 254) fieldErrors.email = "Enter a valid email address.";
   if (password.length < 8) fieldErrors.password = "Use at least 8 characters.";
+  if (password.length > 200) fieldErrors.password = "Use 200 characters or fewer.";
+  if (name.length > 120) fieldErrors.name = "Use 120 characters or fewer.";
   if (Object.keys(fieldErrors).length) return { ok: false, error: "Check the highlighted fields.", fieldErrors };
 
   const taken = db().prepare("SELECT 1 FROM merchant_accounts WHERE email = ?").get(email);
@@ -212,10 +231,13 @@ export function signupMerchant(input: SignupInput): Result<{ token: string; merc
         `Merchant signed up: ${storeName}`,
         JSON.stringify({ storeId, merchantId }),
       );
-      return { storeId, merchantId };
+      // Issue the session inside the same transaction: if anything below throws, the
+      // whole signup rolls back instead of leaving an account with no way to sign in.
+      const token = issueSession(merchantId);
+      return { storeId, merchantId, token };
     })();
 
-    const token = issueSession(created.merchantId);
+    const token = created.token;
     const store = getStoreById(created.storeId)!;
     return {
       ok: true,
@@ -227,9 +249,46 @@ export function signupMerchant(input: SignupInput): Result<{ token: string; merc
       },
     };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("merchant_accounts.email")) {
+      return {
+        ok: false,
+        error: "An account already exists for that email.",
+        fieldErrors: { email: "An account already exists for that email." },
+      };
+    }
+    if (message.includes("stores.slug")) {
+      return {
+        ok: false,
+        error: "That shop address was just taken. Try a different name.",
+        fieldErrors: { storeName: "Try a different shop name." },
+      };
+    }
     console.error("Merchant signup failed", error);
     return { ok: false, error: "We couldn't create your shop. Please try again." };
   }
+}
+
+/**
+ * Cap shop creation per caller so an unauthenticated form cannot burn CPU in a loop or
+ * squat every shop name. Deliberately looser than login: a shared address (office, school)
+ * may legitimately open several shops in a day.
+ */
+const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
+const SIGNUP_MAX = 30;
+const signups = new Map<string, Attempt>();
+
+export function signupRateLimited(caller: string): boolean {
+  const key = caller || "unknown";
+  const entry = signups.get(key);
+  if (!entry || Date.now() - entry.first > SIGNUP_WINDOW_MS) {
+    if (signups.size > 5000) prune(signups, SIGNUP_WINDOW_MS);
+    signups.set(key, { count: 1, first: Date.now() });
+    return false;
+  }
+  if (entry.count >= SIGNUP_MAX) return true;
+  entry.count += 1;
+  return false;
 }
 
 export function loginMerchant(email: string, password: string): Result<{ token: string; store: MerchantStore }> {
@@ -241,7 +300,7 @@ export function loginMerchant(email: string, password: string): Result<{ token: 
     .prepare("SELECT id, password_hash, store_id FROM merchant_accounts WHERE email = ?")
     .get(key) as Row | undefined;
 
-  const valid = row ? verifyPassword(password, s(row.password_hash)) : false;
+  const valid = verifyPassword(password, row ? s(row.password_hash) : DUMMY_HASH) && !!row;
   if (!row || !valid) {
     recordFailure(`merchant:${key}`);
     return { ok: false, error: "Those credentials don't match a merchant account." };
@@ -281,11 +340,20 @@ export function payLicence(merchant: Merchant): Result<Licence> {
 
   try {
     const licence = db().transaction(() => {
+      // Re-read inside the transaction and guard the update on `unpaid`, so two concurrent
+      // payments cannot both record a receipt: the loser returns the winner's receipt.
+      const fresh = db().prepare("SELECT * FROM store_licences WHERE store_id = ?").get(merchant.storeId) as Row | undefined;
+      if (fresh && s(fresh.status) === "paid") return mapLicence(fresh, licenceFeeCents());
+
       const reference = `ML-${String(merchant.storeId).padStart(4, "0")}-${randomToken(6).toUpperCase()}`;
-      if (current) {
-        db().prepare(
-          "UPDATE store_licences SET status = 'paid', reference = ?, paid_at = datetime('now'), updated_at = datetime('now') WHERE store_id = ?",
+      if (fresh) {
+        const info = db().prepare(
+          "UPDATE store_licences SET status = 'paid', reference = ?, paid_at = datetime('now'), updated_at = datetime('now') WHERE store_id = ? AND status = 'unpaid'",
         ).run(reference, merchant.storeId);
+        if (Number(info.changes) === 0) {
+          const paid = db().prepare("SELECT * FROM store_licences WHERE store_id = ?").get(merchant.storeId) as Row | undefined;
+          return mapLicence(paid, licenceFeeCents());
+        }
       } else {
         db().prepare(
           "INSERT INTO store_licences (store_id, fee_cents, status, reference, paid_at) VALUES (?, ?, 'paid', ?, datetime('now'))",
@@ -357,7 +425,7 @@ function analyticsFor(storeId: number): MerchantAnalytics {
       `SELECT date(created_at) AS day, COUNT(*) AS orders, COALESCE(SUM(total_cents), 0) AS revenue
        FROM orders
        WHERE store_id = ? AND payment_status = 'paid' AND status != 'cancelled'
-         AND created_at >= datetime('now', '-13 days')
+         AND created_at >= datetime('now', '-13 days', 'start of day')
        GROUP BY date(created_at)`,
     )
     .all(storeId) as Row[];

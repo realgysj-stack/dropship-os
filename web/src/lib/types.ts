@@ -80,7 +80,7 @@ export type OrderItem = {
   image: string;
 };
 
-export type OrderTimelineStep = { label: string; at: string; done: boolean };
+export type OrderTimelineStep = { label: string; at: string | null; done: boolean };
 
 export type Order = {
   number: string;

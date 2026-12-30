@@ -261,3 +261,43 @@ skipped, typecheck clean, Next build and Vite build clean.
   paraphrase recall would need a wider promotion set with its own precision tests.
 - Retrieval numbers are measured on a small seeded catalogue (14 active products), so they are honest
   for this data but not evidence of large-catalogue behaviour.
+
+## Wave 4 — self-serve shops audit (104 agents, read-only)
+
+Baseline for this wave: `npx vitest run` 41 files / 648 tests pass, root and `web/` typecheck clean, both builds green.
+Probed ceiling in doubling batches: 8 → 16 → 26 started, then the 27th spawn in that batch was refused with
+"this task already has 50 running agents". **LIMIT = 50 concurrent.** 104 agents were launched in total as a
+rolling pool over a 192-cell matrix (16 modules × 12 dimensions) covering the merchant domain, its six API
+routes, the three storefront pages, schema, admin page, tests and styles.
+
+Every agent was read-only and reported through messaging against a file:line + reproduction evidence bar.
+No agent was given write access, and no test or build was weakened.
+
+### Proven defects found and fixed
+
+| defect | file | fix |
+| --- | --- | --- |
+| Sign-out returned a bare 204 with no CORS headers, so the cross-origin storefront could not read it (found by 5 agents) | `src/app/api/merchants/session/route.ts` | new `noContent()` helper in `src/lib/api.ts`; DELETE uses it |
+| Session was issued after the signup transaction committed, so a failure there left an account that reported total failure | `src/lib/merchants.ts` | session issuing moved inside the transaction |
+| Concurrent licence payments could both record a receipt and overwrite the first reference | `src/lib/merchants.ts` | re-read plus `AND status = 'unpaid'` guard inside the transaction; loser returns the winner's receipt |
+| Signup had no rate limit, so an unauthenticated form could spin scrypt in a loop and squat every shop name | `src/lib/merchants.ts`, `src/app/api/merchants/route.ts` | 30/hour per validated caller; junk `X-Forwarded-For` shares one bucket instead of minting a new one |
+| Unbounded password/email/name lengths reached scrypt | `src/lib/merchants.ts` | 200/254/120 character caps with field errors |
+| Signup uniqueness was check-then-insert with no conflict mapping, so a race answered 400 instead of 422 | `src/lib/merchants.ts` | UNIQUE-conflict mapping for email and slug |
+| Internal signup faults were reported as 400 Bad Request | `src/app/api/merchants/route.ts` | field errors 422, everything else 500 |
+| Login skipped hashing for unknown emails, leaking account existence by timing | `src/lib/merchants.ts` | dummy-hash verification, matching `src/lib/auth.ts` |
+| Throttle pruning wiped every bucket once a map passed 5000 keys, resetting live lockouts | `src/lib/merchants.ts` | prune expired keys, then evict oldest; per-map windows |
+| 14-day chart window used a timestamp boundary, dropping earlier orders on the first day | `src/lib/merchants.ts` | `start of day` boundary |
+| Welcome page rendered a failed shop lookup as success, with no error branch | `web/src/pages/Welcome.tsx` | explicit error state, copy/preview disabled |
+| Clipboard failure was silent and copy confirmation had no live region; repeated clicks stacked timers | `web/src/pages/Welcome.tsx` | `role="status"` message, failure text, cleared timer |
+| Long shop names could overflow the welcome title | `web/src/styles.css` | `overflow-wrap: anywhere` |
+| `OrderTimelineStep.at` was typed `string` while the API returns `null` for pending milestones | `web/src/lib/types.ts` | `string \| null` |
+| `CheckoutSuccess.cart` was typed non-null although checkout can return null | `web/src/lib/types.ts` | `Cart \| null` |
+| Boot-time dedupe collapsed live assistant conversations whose store had been deleted, though the unique index never saw them as duplicates | `src/lib/schema.ts` | dedupe skips rows with a null store |
+| Welcome copy claimed the licence was paid and the shop open even when the lookup failed, and the copy-failure message pointed at an address the page never shows | `web/src/pages/Welcome.tsx` | separate failure lede and accurate fallback text |
+
+### Limitations this wave did not remove
+
+- The storefront (`web/`) has no test runner at all, so its pages and API client are covered only by
+  typecheck and the build. Several agents flagged this; adding Vitest to `web/` is the obvious next step.
+- Rate limiting is in-process, so it resets on restart and does not coordinate across instances.
+- Payment capture for the licence fee is recorded, not charged: no processor is called in this deployment.

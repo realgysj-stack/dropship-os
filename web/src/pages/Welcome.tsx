@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "../router";
 import { getStoreProfile } from "../lib/api";
 import { useAsyncData } from "../lib/use-async-data";
@@ -16,6 +16,8 @@ export function WelcomePage() {
     [slug],
   );
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copyTimer = useRef<number | null>(null);
 
   const shopUrl =
     typeof window !== "undefined" && slug
@@ -27,13 +29,20 @@ export function WelcomePage() {
     try {
       await navigator.clipboard.writeText(shopUrl);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
+      setCopyFailed(false);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimer.current = null;
+      }, 2200);
     } catch {
       setCopied(false);
+      setCopyFailed(true);
     }
   }
 
   const name = profile.data?.name;
+  const failed = profile.status === "error";
 
   return (
     <div className="page welcome-page">
@@ -43,14 +52,22 @@ export function WelcomePage() {
           You&rsquo;re in{name ? `, ${name}` : ""}.
         </h1>
         <p className="welcome-lede">
-          Your licence is paid, your shop is open, and your workshop is waiting. Nothing else is required today —
-          these three things can happen whenever you like.
+          {failed
+            ? "Your licence is paid and your shop is open — we just couldn't load its address from this link. Everything below still works."
+            : "Your licence is paid, your shop is open, and your workshop is waiting. Nothing else is required today — these three things can happen whenever you like."}
         </p>
 
         <div className="welcome-card">
           <div className="welcome-shop">
             {profile.status === "loading" && !profile.data ? (
               <Skeleton className="skeleton-line" />
+            ) : failed ? (
+              <>
+                <p className="welcome-shop-name">We couldn&rsquo;t load this shop.</p>
+                <p className="welcome-shop-url">
+                  Open your workshop from the link in your receipt and copy the address there.
+                </p>
+              </>
             ) : (
               <>
                 <p className="welcome-shop-name">{name ?? "Your shop"}</p>
@@ -90,14 +107,22 @@ export function WelcomePage() {
                 <p className="welcome-step-title">Hand out the address</p>
                 <p className="welcome-step-body">One link is the whole shop. Send it to the people who get it.</p>
                 <div className="welcome-actions">
-                  <button type="button" className="btn btn-outline btn-sm" onClick={copyLink} disabled={!shopUrl}>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={copyLink}
+                    disabled={!shopUrl || failed}
+                  >
                     {copied ? "Copied" : "Copy shop link"}
                   </button>
-                  {shopUrl ? (
+                  {shopUrl && !failed ? (
                     <a href={shopUrl} className="text-link" target="_blank" rel="noreferrer">
                       Preview
                     </a>
                   ) : null}
+                  <span role="status" aria-live="polite" className="welcome-copy-status">
+                    {copyFailed ? "Copying isn't available in this browser. Open your workshop to get the shop link." : ""}
+                  </span>
                 </div>
               </div>
             </li>

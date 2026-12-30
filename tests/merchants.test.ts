@@ -108,9 +108,35 @@ describe("self-serve shops", () => {
 
     const out = await sessionRoute.DELETE(get("/api/merchants/session", { authorization: `Bearer ${token}` }));
     expect(out.status).toBe(204);
+    // The storefront is cross-origin, so even an empty 204 must be readable there.
+    expect(out.headers.get("access-control-allow-origin")).toBeTruthy();
 
     const after = await meRoute.GET(get("/api/merchants/me", { authorization: `Bearer ${token}` }));
     expect(after.status).toBe(401);
+  });
+
+  it("rejects a wrong password without revealing whether the account exists", async () => {
+    const response = await sessionRoute.POST(
+      post("/api/merchants/session", { email: "slow@example.com", password: "not-the-password" }),
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it("refuses a malformed body and an oversized password before hashing", async () => {
+    const malformed = await signupRoute.POST(
+      new Request(`${BASE}/api/merchants`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "not json",
+      }),
+    );
+    expect(malformed.status).toBe(400);
+
+    const huge = await signupRoute.POST(
+      post("/api/merchants", { storeName: "Huge Password", email: "huge@example.com", password: "x".repeat(5000) }),
+    );
+    expect(huge.status).toBe(422);
+    expect(((await huge.json()) as { fieldErrors: Record<string, string> }).fieldErrors.password).toBeTruthy();
   });
 
   it("never treats a staff cookie as merchant authentication", async () => {

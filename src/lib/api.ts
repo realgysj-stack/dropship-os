@@ -38,6 +38,11 @@ export function apiError(message: string, status: number, fieldErrors?: FieldErr
 
 /** Shared CORS preflight: 204 with no body. */
 export function preflightResponse(): Response {
+  return noContent();
+}
+
+/** 204 with no body, still carrying CORS so a cross-origin caller can read it. */
+export function noContent(): Response {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 

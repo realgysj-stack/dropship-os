@@ -1,4 +1,4 @@
-import { apiError, json, preflightResponse, readJsonBody } from "@/lib/api";
+import { apiError, json, noContent, preflightResponse, readJsonBody } from "@/lib/api";
 import { bearerToken, loginMerchant, logoutMerchant } from "@/lib/merchants";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     logoutMerchant(bearerToken(request));
-    return new Response(null, { status: 204 });
+    return noContent();
   } catch (error) {
     console.error("DELETE /api/merchants/session failed", error);
     return apiError("We couldn't sign you out. Please try again.", 500);
