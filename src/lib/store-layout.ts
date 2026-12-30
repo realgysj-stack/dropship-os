@@ -29,6 +29,11 @@ export type LayoutTheme = {
   font: "sans" | "serif" | "mono";
   radius: "sharp" | "soft" | "round";
   density: "compact" | "comfortable";
+  contentWidth: "standard" | "wide" | "full";
+  sectionSpacing: "tight" | "balanced" | "airy";
+  textScale: "normal" | "large" | "largest";
+  contrast: "standard" | "high";
+  reduceMotion: boolean;
 };
 
 export type LayoutPropValue = string | number | boolean | LayoutListItem[];
@@ -469,7 +474,7 @@ function validateProp(spec: PropSpec, value: unknown, path: string, issues: Issu
 }
 
 function validateTheme(raw: unknown, issues: Issues): LayoutTheme {
-  const fallback: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable" };
+  const fallback: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable", contentWidth: "standard", sectionSpacing: "balanced", textScale: "normal", contrast: "standard", reduceMotion: false };
   if (raw === undefined) return fallback;
   if (!isPlainObject(raw)) {
     issues.push({ path: "theme", message: "Expected a theme." });
@@ -488,6 +493,10 @@ function validateTheme(raw: unknown, issues: Issues): LayoutTheme {
     font: ["sans", "serif", "mono"],
     radius: ["sharp", "soft", "round"],
     density: ["compact", "comfortable"],
+    contentWidth: ["standard", "wide", "full"],
+    sectionSpacing: ["tight", "balanced", "airy"],
+    textScale: ["normal", "large", "largest"],
+    contrast: ["standard", "high"],
   } as const;
   for (const [key, allowed] of Object.entries(choices)) {
     const value = raw[key];
@@ -496,6 +505,13 @@ function validateTheme(raw: unknown, issues: Issues): LayoutTheme {
       issues.push({ path: `theme.${key}`, message: "Choose one of the offered options." });
     } else {
       (theme as Record<string, unknown>)[key] = value;
+    }
+  }
+  if (raw.reduceMotion !== undefined) {
+    if (typeof raw.reduceMotion !== "boolean") {
+      issues.push({ path: "theme.reduceMotion", message: "Choose on or off." });
+    } else {
+      theme.reduceMotion = raw.reduceMotion;
     }
   }
   return theme;
