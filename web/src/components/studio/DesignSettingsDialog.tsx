@@ -60,6 +60,13 @@ const PRESETS: {
     accent: "#d97732",
     theme: { mode: "dark", font: "sans", radius: "soft", backgroundEffect: "creator-glow" },
   },
+  {
+    id: "ignacio-flame",
+    name: "Ignacio Vega",
+    description: "Plum shadows, flame orange and golden light",
+    accent: "#ff8125",
+    theme: { accent: "#ff8125", mode: "dark", font: "sans", radius: "soft", backgroundEffect: "ignacio-flame" },
+  },
 ];
 
 export function DesignSettingsDialog({
@@ -188,7 +195,7 @@ export function DesignSettingsDialog({
                       type="button"
                       key={preset.id}
                       className="st-style-preset"
-                      aria-pressed={theme.accent === presetAccent && theme.mode === preset.theme.mode && theme.font === preset.theme.font && (preset.id !== "creator-glow" || theme.backgroundEffect === "creator-glow")}
+                      aria-pressed={theme.accent === presetAccent && theme.mode === preset.theme.mode && theme.font === preset.theme.font && (preset.id !== "creator-glow" || (preset.id !== "creator-glow" || theme.backgroundEffect === "creator-glow") && (preset.id !== "ignacio-flame" || theme.backgroundEffect === "ignacio-flame"))}
                       onClick={() => update(presetTheme)}
                     >
                       <span className={`st-style-preset-preview is-${preset.id}`}>
@@ -249,6 +256,7 @@ export function DesignSettingsDialog({
                     <select value={theme.backgroundEffect} onChange={(event) => update({ backgroundEffect: event.target.value as LayoutTheme["backgroundEffect"] })}>
                       <option value="none">Plain</option>
                       <option value="creator-glow">Creator Glow</option>
+                      <option value="ignacio-flame">Ignacio Vega</option>
                     </select>
                   </label>
                   <label className="st-settings-field">
