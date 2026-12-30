@@ -159,6 +159,12 @@ describe("store layout storage", () => {
     const saved = layoutLib.saveStoreLayout(store.id, {
       sections: [hero({ title: "Northline Supply", description: "Tools that outlast the job." })],
       theme: { accent: "#123456", mode: "dark", font: "serif", radius: "round", density: "compact" },
+      chrome: {
+        headerLinks: [{ label: "Our story", href: "#story" }],
+        footerLinks: [{ label: "Shipping", href: "/policies/shipping" }],
+        footerNote: "Built for the long haul.",
+        showCart: true,
+      },
     });
     expect(saved.ok).toBe(true);
 
@@ -167,6 +173,9 @@ describe("store layout storage", () => {
     expect(read.sections[0].props.title).toBe("Northline Supply");
     expect(read.theme.accent).toBe("#123456");
     expect(read.theme.mode).toBe("dark");
+    expect(read.chrome.headerLinks).toEqual([{ label: "Our story", href: "#story" }]);
+    expect(read.chrome.footerLinks).toEqual([{ label: "Shipping", href: "/policies/shipping" }]);
+    expect(read.chrome.footerNote).toBe("Built for the long haul.");
     expect(layoutLib.hasStoreLayout(store.id)).toBe(true);
   });
 
