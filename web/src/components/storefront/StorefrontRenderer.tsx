@@ -209,7 +209,7 @@ function renderSection(section: LayoutSection, common: SectionCommon, controls?:
         />
       );
     case "designCanvas":
-      return <FreeformSection document={str(p.document, "{\\"version\\":1,\\"nodes\\":[]}")} />;
+      return <FreeformSection document={str(p.document, "{\"version\":1,\"nodes\":[]}")} />;
     case "footer":
       return (
         <FooterSection
