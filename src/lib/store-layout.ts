@@ -41,10 +41,26 @@ export type LayoutSection = {
   props: Record<string, LayoutPropValue>;
 };
 
+export type StorefrontChromeLink = { label: string; href: string };
+export type StorefrontChrome = {
+  headerLinks: StorefrontChromeLink[];
+  footerLinks: StorefrontChromeLink[];
+  footerNote: string;
+  showCart: boolean;
+};
+
 export type StoreLayout = {
   version: number;
   theme: LayoutTheme;
+  chrome: StorefrontChrome;
   sections: LayoutSection[];
+};
+
+export const DEFAULT_STOREFRONT_CHROME: StorefrontChrome = {
+  headerLinks: [],
+  footerLinks: [],
+  footerNote: "",
+  showCart: true,
 };
 
 /* ------------------------------- prop schema ------------------------------- */
@@ -481,6 +497,58 @@ function validateTheme(raw: unknown, issues: Issues): LayoutTheme {
   return theme;
 }
 
+function validateChromeLinks(raw: unknown, path: string, issues: Issues): StorefrontChromeLink[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.push({ path, message: "Expected a list of navigation links." });
+    return [];
+  }
+  if (raw.length > 6) {
+    issues.push({ path, message: "Use six links or fewer." });
+  }
+  const links: StorefrontChromeLink[] = [];
+  for (let index = 0; index < Math.min(raw.length, 6); index += 1) {
+    const entry = raw[index];
+    if (!isPlainObject(entry)) {
+      issues.push({ path: `${path}.${index}`, message: "Expected a link." });
+      continue;
+    }
+    const label = validateProp({ kind: "text", max: 36, required: true }, entry.label, `${path}.${index}.label`, issues);
+    const href = validateProp({ kind: "url", required: true }, entry.href, `${path}.${index}.href`, issues);
+    if (typeof label === "string" && typeof href === "string") links.push({ label, href });
+  }
+  return links;
+}
+
+function validateStorefrontChrome(raw: unknown, issues: Issues): StorefrontChrome {
+  const fallback = { ...DEFAULT_STOREFRONT_CHROME, headerLinks: [], footerLinks: [] };
+  if (raw === undefined) return fallback;
+  if (!isPlainObject(raw)) {
+    issues.push({ path: "chrome", message: "Expected storefront navigation settings." });
+    return fallback;
+  }
+  const headerLinks = validateChromeLinks(raw.headerLinks, "chrome.headerLinks", issues);
+  const footerLinks = validateChromeLinks(raw.footerLinks, "chrome.footerLinks", issues);
+  const footerNoteValue = validateProp(
+    { kind: "paragraph", max: 240 },
+    raw.footerNote === undefined ? "" : raw.footerNote,
+    "chrome.footerNote",
+    issues,
+  );
+  const showCartValue = validateProp(
+    { kind: "bool" },
+    raw.showCart === undefined ? true : raw.showCart,
+    "chrome.showCart",
+    issues,
+  );
+  return {
+    headerLinks,
+    footerLinks,
+    footerNote: typeof footerNoteValue === "string" ? footerNoteValue : "",
+    showCart: typeof showCartValue === "boolean" ? showCartValue : true,
+  };
+}
+
 /* -------------------------------- validation ------------------------------- */
 
 export type LayoutValidation =
@@ -497,6 +565,7 @@ export function validateLayout(raw: unknown): LayoutValidation {
   if (!isPlainObject(raw)) return { ok: false, issues: [{ path: "", message: "Expected a layout." }] };
 
   const theme = validateTheme(raw.theme, issues);
+  const chrome = validateStorefrontChrome(raw.chrome, issues);
 
   if (!Array.isArray(raw.sections)) {
     return { ok: false, issues: [...issues, { path: "sections", message: "Expected a list of sections." }] };
@@ -549,7 +618,7 @@ export function validateLayout(raw: unknown): LayoutValidation {
   }
 
   if (issues.length) return { ok: false, issues };
-  return { ok: true, layout: { version: LAYOUT_VERSION, theme, sections } };
+  return { ok: true, layout: { version: LAYOUT_VERSION, theme, chrome, sections } };
 }
 
 /* --------------------------------- defaults -------------------------------- */
@@ -571,7 +640,12 @@ export const DEFAULT_LAYOUT_THEME: LayoutTheme = {
  * studio, and no template has to be kept in sync between the server and the editor.
  */
 export function defaultLayout(): StoreLayout {
-  return { version: LAYOUT_VERSION, theme: { ...DEFAULT_LAYOUT_THEME }, sections: [] };
+  return {
+    version: LAYOUT_VERSION,
+    theme: { ...DEFAULT_LAYOUT_THEME },
+    chrome: { ...DEFAULT_STOREFRONT_CHROME, headerLinks: [], footerLinks: [] },
+    sections: [],
+  };
 }
 
 /* --------------------------------- storage --------------------------------- */
