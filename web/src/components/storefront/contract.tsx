@@ -59,6 +59,7 @@ export type FeaturedProps = SectionCommon & {
   subtitle: string;
   count: number;
   columns: "2" | "3" | "4";
+  channel: "all" | "merch" | "dropshipping";
 };
 
 export type CatalogueProps = SectionCommon & {
@@ -67,6 +68,7 @@ export type CatalogueProps = SectionCommon & {
   showSearch: boolean;
   showSort: boolean;
   columns: "2" | "3" | "4";
+  channel: "all" | "merch" | "dropshipping";
   controls?: CatalogueControls;
 };
 

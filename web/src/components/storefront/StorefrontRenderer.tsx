@@ -73,6 +73,15 @@ export type StorefrontRendererProps = {
   editor?: SectionEditor;
 };
 
+function categoriesForProducts(products: Product[]): { name: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const product of products) {
+    const name = product.category?.trim();
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return Array.from(counts, ([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function renderSection(section: LayoutSection, common: SectionCommon, controls?: CatalogueControls): ReactNode {
   const p = section.props ?? {};
   switch (section.type) {
@@ -101,20 +110,32 @@ function renderSection(section: LayoutSection, common: SectionCommon, controls?:
           height={oneOf(p.height, ["compact", "tall"] as const, "tall")}
         />
       );
-    case "featured":
+    case "featured": {
+      const channel = oneOf(p.channel, ["all", "merch", "dropshipping"] as const, "all");
+      const sectionProducts = channel === "all" ? common.products : common.products.filter((product) => product.channel === channel);
       return (
         <FeaturedSection
           {...common}
+          products={sectionProducts}
+          channel={channel}
           title={str(p.title)}
           subtitle={str(p.subtitle)}
           count={Math.min(Math.max(num(p.count, 4), 1), 8)}
           columns={oneOf(p.columns, ["2", "3", "4"] as const, "4")}
         />
       );
-    case "catalogue":
+    }
+    case "catalogue": {
+      const channel = oneOf(p.channel, ["all", "merch", "dropshipping"] as const, "all");
+      const sectionProducts = channel === "all" ? common.products : common.products.filter((product) => product.channel === channel);
+      const sectionCommon = channel === "all"
+        ? common
+        : { ...common, products: sectionProducts, categories: categoriesForProducts(sectionProducts) };
       return (
         <CatalogueSection
-          {...common}
+          {...sectionCommon}
+          products={sectionProducts}
+          channel={channel}
           title={str(p.title)}
           subtitle={str(p.subtitle)}
           showSearch={bool(p.showSearch, true)}
@@ -123,6 +144,7 @@ function renderSection(section: LayoutSection, common: SectionCommon, controls?:
           controls={controls}
         />
       );
+    }
     case "categories":
       return <CategoriesSection {...common} title={str(p.title)} subtitle={str(p.subtitle)} />;
     case "richText":
@@ -241,6 +263,7 @@ export function StorefrontRenderer({
   const themeClass = [
     "sf",
     `sf-mode-${layout.theme.mode}`,
+    `sf-bg-effect-${layout.theme.backgroundEffect ?? "none"}`,
     `sf-font-${layout.theme.font}`,
     `sf-radius-${layout.theme.radius}`,
     `sf-density-${layout.theme.density}`,
@@ -253,13 +276,15 @@ export function StorefrontRenderer({
 
   const common: SectionCommon = { store, products, categories, mode, onNavigate };
   const visible = layout.sections.filter((section) => section.visible);
+  const catalogueControlId = visible.find((section) => section.type === "catalogue")?.id;
 
   if (visible.length === 0) return null;
 
   return (
     <div className={themeClass} style={style}>
       {visible.map((section) => {
-        const content = renderSection(section, common, controls);
+        const sectionControls = section.type === "catalogue" && section.id === catalogueControlId ? controls : undefined;
+        const content = renderSection(section, common, sectionControls);
         if (!content) return null;
 
         if (!editor) {

@@ -7,6 +7,7 @@ type Tab = "appearance" | "layout" | "accessibility";
 const DEFAULT_THEME: LayoutTheme = {
   accent: "",
   mode: "light",
+  backgroundEffect: "none",
   font: "sans",
   radius: "soft",
   density: "comfortable",
@@ -29,28 +30,42 @@ const PRESETS: {
     name: "Clean",
     description: "Bright, simple and clear",
     accent: "#3559e0",
-    theme: { accent: "#3559e0", mode: "light", font: "sans", radius: "soft", contrast: "standard" },
+    theme: { accent: "#3559e0", mode: "light", backgroundEffect: "none", font: "sans", radius: "soft", contrast: "standard" },
   },
   {
     id: "editorial",
     name: "Editorial",
     description: "Warm, considered and spacious",
     accent: "#9a5a3c",
-    theme: { accent: "#9a5a3c", mode: "light", font: "serif", radius: "sharp", sectionSpacing: "airy" },
+    theme: { accent: "#9a5a3c", mode: "light", backgroundEffect: "none", font: "serif", radius: "sharp", sectionSpacing: "airy" },
   },
   {
     id: "midnight",
     name: "Midnight",
     description: "Dark with a focused accent",
     accent: "#9bb3ff",
-    theme: { accent: "#9bb3ff", mode: "dark", font: "sans", radius: "round", contrast: "high" },
+    theme: { accent: "#9bb3ff", mode: "dark", backgroundEffect: "none", font: "sans", radius: "round", contrast: "high" },
   },
   {
     id: "bold",
     name: "Bold",
     description: "Strong colour and rounded actions",
     accent: "#d52c55",
-    theme: { accent: "#d52c55", mode: "light", font: "sans", radius: "round", sectionSpacing: "tight" },
+    theme: { accent: "#d52c55", mode: "light", backgroundEffect: "none", font: "sans", radius: "round", sectionSpacing: "tight" },
+  },
+  {
+    id: "creator-glow",
+    name: "Creator Glow",
+    description: "Dark canvas with a warm channel-colour halo",
+    accent: "#d97732",
+    theme: { mode: "dark", font: "sans", radius: "soft", backgroundEffect: "creator-glow" },
+  },
+  {
+    id: "ignacio-flame",
+    name: "Ignacio Vega",
+    description: "Plum shadows, flame orange and golden light",
+    accent: "#ff8125",
+    theme: { accent: "#ff8125", mode: "dark", font: "sans", radius: "soft", backgroundEffect: "ignacio-flame" },
   },
 ];
 
@@ -172,16 +187,24 @@ export function DesignSettingsDialog({
                   <p>Pick a direction, then make it your own.</p>
                 </div>
                 <div className="st-style-presets">
-                  {PRESETS.map((preset) => (
+                  {PRESETS.map((preset) => {
+                    const presetAccent = preset.id === "creator-glow" ? (brandColor || theme.accent || preset.accent) : preset.accent;
+                    const presetTheme = preset.id === "creator-glow" ? { ...preset.theme, accent: brandColor || theme.accent || preset.accent } : preset.theme;
+                    const backgroundMatches = preset.id === "creator-glow"
+                      ? theme.backgroundEffect === "creator-glow"
+                      : preset.id === "ignacio-flame"
+                        ? theme.backgroundEffect === "ignacio-flame"
+                        : theme.backgroundEffect === "none";
+                    return (
                     <button
                       type="button"
                       key={preset.id}
                       className="st-style-preset"
-                      aria-pressed={theme.accent === preset.accent && theme.mode === preset.theme.mode && theme.font === preset.theme.font}
-                      onClick={() => update(preset.theme)}
+                      aria-pressed={theme.accent === presetAccent && theme.mode === preset.theme.mode && theme.font === preset.theme.font && backgroundMatches}
+                      onClick={() => update(presetTheme)}
                     >
                       <span className={`st-style-preset-preview is-${preset.id}`}>
-                        <span style={{ background: preset.accent }} />
+                        <span style={{ background: presetAccent }} />
                         <span />
                         <span />
                       </span>
@@ -190,7 +213,8 @@ export function DesignSettingsDialog({
                         <small>{preset.description}</small>
                       </span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
 
@@ -230,6 +254,14 @@ export function DesignSettingsDialog({
                       <option value="sans">Modern sans</option>
                       <option value="serif">Editorial serif</option>
                       <option value="mono">Monospace</option>
+                    </select>
+                  </label>
+                  <label className="st-settings-field">
+                    <span>Background effect</span>
+                    <select value={theme.backgroundEffect} onChange={(event) => update({ backgroundEffect: event.target.value as LayoutTheme["backgroundEffect"] })}>
+                      <option value="none">Plain</option>
+                      <option value="creator-glow">Creator Glow</option>
+                      <option value="ignacio-flame">Ignacio Vega</option>
                     </select>
                   </label>
                   <label className="st-settings-field">

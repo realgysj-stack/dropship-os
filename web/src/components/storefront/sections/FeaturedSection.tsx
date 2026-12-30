@@ -2,7 +2,7 @@ import { ProductCard } from "../../ProductCard";
 import type { FeaturedProps } from "../contract";
 
 /** A hand-picked row of products pulled from the top of the catalogue. */
-export function FeaturedSection({ store, products, title, subtitle, count, columns }: FeaturedProps) {
+export function FeaturedSection({ store, products, title, subtitle, count, columns, channel }: FeaturedProps) {
   const shown = products.slice(0, count);
 
   return (
@@ -22,7 +22,7 @@ export function FeaturedSection({ store, products, title, subtitle, count, colum
             ))}
           </div>
         ) : (
-          <p className="sf-empty">No products on the shelf yet.</p>
+          <p className="sf-empty">{channel === "merch" ? "No merch listed yet." : channel === "dropshipping" ? "No dropshipping products listed yet." : "No products on the shelf yet."}</p>
         )}
       </div>
     </section>

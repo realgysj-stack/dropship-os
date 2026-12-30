@@ -292,6 +292,7 @@ export function buildBlueprintLayout(blueprint: PageBlueprint): StoreLayout {
       contrast: "standard",
       reduceMotion: false,
       ...blueprint.theme,
+      backgroundEffect: blueprint.theme.backgroundEffect ?? "none",
     },
     chrome: { headerLinks: [], footerLinks: [], footerNote: "", showStoreName: false, showCart: false, showChannelSwitcher: false },
     sections: blueprint.sections.map((entry, index) => ({

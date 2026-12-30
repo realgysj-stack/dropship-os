@@ -80,6 +80,7 @@ describe("store layout validation", () => {
         reduceMotion: true,
         contentWidth: "wide",
         sectionSpacing: "airy",
+        backgroundEffect: "ignacio-flame",
       },
       sections: [],
     });
@@ -90,6 +91,7 @@ describe("store layout validation", () => {
     expect(result.layout.theme.reduceMotion).toBe(true);
     expect(result.layout.theme.contentWidth).toBe("wide");
     expect(result.layout.theme.sectionSpacing).toBe("airy");
+    expect(result.layout.theme.backgroundEffect).toBe("ignacio-flame");
   });
 
   it("rejects invalid accessibility and layout settings", () => {
@@ -98,6 +100,7 @@ describe("store layout validation", () => {
       { contrast: "maximum" },
       { contentWidth: "ultra" },
       { sectionSpacing: "random" },
+      { backgroundEffect: "neon" },
       { reduceMotion: "yes" },
     ]) {
       expect(layoutLib.validateLayout({ theme, sections: [] }).ok).toBe(false);
@@ -218,6 +221,19 @@ describe("store layout validation", () => {
       sections: [{ id: "stats", type: "stats", visible: true, props: { items } }],
     });
     expect(result.ok).toBe(false);
+  });
+
+  it("validates channel-specific product shelves", () => {
+    const result = layoutLib.validateLayout({ sections: [
+      { id: "merch", type: "catalogue", visible: true, props: { channel: "merch" } },
+      { id: "drops", type: "catalogue", visible: true, props: { channel: "dropshipping" } },
+    ] });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.layout.sections[0].props.channel).toBe("merch");
+      expect(result.layout.sections[1].props.channel).toBe("dropshipping");
+    }
+    expect(layoutLib.validateLayout({ sections: [{ id: "bad", type: "catalogue", visible: true, props: { channel: "unknown" } }] }).ok).toBe(false);
   });
 
   it("refuses an out-of-range number and an unknown enum value", () => {
