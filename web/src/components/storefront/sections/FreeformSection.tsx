@@ -85,8 +85,6 @@ function nodeStyle(props: Record<string, unknown>): CSSProperties {
   const gradientTo = colour(props.gradientTo);
   const background = colour(props.background);
   if (background && gradientTo) style.background = `linear-gradient(135deg, ${background}, ${gradientTo})`;
-  if (props.type === "unused") style.display = "block";
-  if (props.width !== undefined) style.setProperty?.("--freeform-width", String(number(props.width, 100, 1, 100)));
   return {
     ...style,
     ["--freeform-tablet-width" as string]: `${number(props.tabletWidth, number(props.width, 100, 1, 100), 1, 100)}%`,
@@ -126,7 +124,7 @@ function NodeView({ node }: { node: FreeformNode }): ReactNode {
     case "image": {
       const src = safeUrl(props.src);
       return src
-        ? <figure className={className} style={style}><img src={src} alt={text(props.alt)} loading="lazy" /><figcaption>{text(props.text)}</figcaption></figure>
+        ? <figure className={className} style={style}><img src={src} alt={text(props.alt)} loading="lazy" /><span className="sf-freeform-image-caption">{text(props.text)}</span></figure>
         : <div {...wrapperProps} role="img" aria-label="Image placeholder"><span className="sf-freeform-image-placeholder">Add an image URL in the inspector</span>{text(props.text) ? <figcaption>{text(props.text)}</figcaption> : null}</div>;
     }
     case "button": {
