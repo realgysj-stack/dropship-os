@@ -31,8 +31,29 @@ describe("store layout validation", () => {
       headerLinks: [],
       footerLinks: [],
       footerNote: "",
-      showCart: true,
+      showStoreName: false,
+      showCart: false,
+      showChannelSwitcher: false,
     });
+  });
+
+  it("migrates legacy default chrome to a fully blank opt-in state", () => {
+    const result = layoutLib.validateLayout({
+      chrome: {
+        headerLinks: [],
+        footerLinks: [],
+        footerNote: "",
+        showCart: true,
+      },
+      sections: [],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.layout.chrome.showStoreName).toBe(false);
+    expect(result.layout.chrome.showStoreName).toBe(true);
+    expect(result.layout.chrome.showCart).toBe(true);
+    expect(result.layout.chrome.showChannelSwitcher).toBe(true);
+    expect(result.layout.chrome.showChannelSwitcher).toBe(false);
   });
 
   it("validates and saves merchant-owned header and footer links", () => {
@@ -41,7 +62,9 @@ describe("store layout validation", () => {
         headerLinks: [{ label: "Our story", href: "#story" }],
         footerLinks: [{ label: "Shipping", href: "/policies/shipping" }],
         footerNote: "Thanks for visiting.",
-        showCart: false,
+        showStoreName: true,
+        showCart: true,
+        showChannelSwitcher: true,
       },
       sections: [],
     });
@@ -163,7 +186,9 @@ describe("store layout storage", () => {
         headerLinks: [{ label: "Our story", href: "#story" }],
         footerLinks: [{ label: "Shipping", href: "/policies/shipping" }],
         footerNote: "Built for the long haul.",
+        showStoreName: true,
         showCart: true,
+        showChannelSwitcher: true,
       },
     });
     expect(saved.ok).toBe(true);
@@ -176,6 +201,9 @@ describe("store layout storage", () => {
     expect(read.chrome.headerLinks).toEqual([{ label: "Our story", href: "#story" }]);
     expect(read.chrome.footerLinks).toEqual([{ label: "Shipping", href: "/policies/shipping" }]);
     expect(read.chrome.footerNote).toBe("Built for the long haul.");
+    expect(read.chrome.showStoreName).toBe(true);
+    expect(read.chrome.showCart).toBe(true);
+    expect(read.chrome.showChannelSwitcher).toBe(true);
     expect(layoutLib.hasStoreLayout(store.id)).toBe(true);
   });
 
