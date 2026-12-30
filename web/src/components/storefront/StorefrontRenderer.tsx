@@ -249,6 +249,8 @@ export function StorefrontRenderer({
   const common: SectionCommon = { store, products, categories, mode, onNavigate };
   const visible = layout.sections.filter((section) => section.visible);
 
+  if (visible.length === 0) return null;
+
   return (
     <div className={themeClass} style={style}>
       {visible.map((section) => {
