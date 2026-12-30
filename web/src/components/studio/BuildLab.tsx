@@ -3,8 +3,9 @@ import type { LayoutSection, StoreLayout } from "../../lib/types";
 import type { LayoutEditor } from "./use-layout-editor";
 import { buildBlueprintLayout, PAGE_BLUEPRINTS, SECTION_PATTERNS } from "./library";
 import { evaluateMathExpression, parseLayoutCode } from "./layout-code";
+import { FreeformEditor } from "./FreeformEditor";
 
-type ToolTab = "blueprints" | "patterns" | "code" | "math";
+type ToolTab = "freeform" | "blueprints" | "patterns" | "code" | "math";
 
 function newId(type: string, taken: Set<string>): string {
   const stem = type.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 18) || "section";
@@ -134,6 +135,7 @@ export function BuildLab({ editor }: { editor: LayoutEditor }) {
       </div>
       <div className="st-buildlab-tabs" role="tablist" aria-label="Build Lab tools">
         {([
+          ["freeform", "Freeform"],
           ["blueprints", "Blueprints"],
           ["patterns", "Patterns"],
           ["code", "Code"],
@@ -151,6 +153,8 @@ export function BuildLab({ editor }: { editor: LayoutEditor }) {
           <button type="button" onClick={() => setCodeMessage(null)} aria-label="Dismiss message">×</button>
         </div>
       ) : null}
+
+      {tab === "freeform" ? <FreeformEditor editor={editor} /> : null}
 
       {tab === "blueprints" ? (
         <div className="st-buildlab-content">
