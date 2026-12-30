@@ -140,9 +140,8 @@ function Routes() {
  * viewport, so they render without the storefront header, footer or assistant over the top.
  *
  * Everything else is one of two frames. A shop page belongs to its shop, so it wears that shop's
- * own bar and footer rather than the network's — the network's promotion, its directory links and
- * its marketing footer are for the network's own pages. The assistant stays in both, because
- * either way there is a customer who might want help.
+ * own merchant-configured frame rather than the network's. Storefront-only features are never
+ * injected here: the assistant remains on Elberto's own network pages, not inside every merchant's shop.
  */
 function Frame() {
   const { pathname } = useLocation();
@@ -174,7 +173,6 @@ function Frame() {
           Skip to content
         </a>
         <ShopChrome slug={shopSlug}>{page}</ShopChrome>
-        <Assistant />
       </>
     );
   }
@@ -187,7 +185,7 @@ function Frame() {
       <Header />
       {page}
       <Footer />
-      <Assistant />
+      {pathname === "/" || pathname === "/shops" ? <Assistant /> : null}
     </>
   );
 }

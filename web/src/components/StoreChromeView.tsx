@@ -72,19 +72,28 @@ export function StoreChromeView({
   const style = { "--shop-accent": accent } as CSSProperties;
   const headerLinks = Array.isArray(chrome?.headerLinks) ? chrome.headerLinks : [];
   const footerLinks = Array.isArray(chrome?.footerLinks) ? chrome.footerLinks : [];
+  // A legacy API may still return showCart=true from the old default schema. It is not
+  // a merchant choice unless the new explicit showStoreName setting is present.
+  const legacyChrome = chrome?.showStoreName === undefined;
+  const showStoreName = !legacyChrome && chrome?.showStoreName === true;
+  const showCart = !legacyChrome && chrome?.showCart === true;
+  const showHeader = showStoreName || showCart || headerLinks.length > 0;
 
   return (
     <div id="top" className="store-chrome" data-mode={mode} style={style}>
+      {showHeader ? (
       <header className="shop-bar">
         <div className="shell shop-bar-inner">
-          <Link
-            to={`/${slug}`}
-            className="shop-bar-name"
-            aria-label={`${store.name}, home`}
-            onClick={(event) => stopPreviewNavigation(event, preview)}
-          >
-            {store.name}
-          </Link>
+          {showStoreName ? (
+            <Link
+              to={`/${slug}`}
+              className="shop-bar-name"
+              aria-label={`${store.name}, home`}
+              onClick={(event) => stopPreviewNavigation(event, preview)}
+            >
+              {store.name}
+            </Link>
+          ) : null}
 
           {headerLinks.length > 0 ? (
             <nav className="shop-bar-nav" aria-label="Main navigation">
@@ -101,7 +110,7 @@ export function StoreChromeView({
           ) : null}
 
           <div className="shop-bar-actions">
-            {chrome?.showCart !== false ? (
+            {showCart ? (
               <Link
                 to="/cart"
                 className="cart-link"
@@ -161,19 +170,13 @@ export function StoreChromeView({
           </nav>
         ) : null}
       </header>
+      ) : null}
 
       {children}
 
       {footerLinks.length > 0 || Boolean(chrome?.footerNote?.trim()) ? (
         <footer className="shop-footer">
           <div className="shell shop-footer-inner">
-            <Link
-              to={`/${slug}`}
-              className="shop-footer-name"
-              onClick={(event) => stopPreviewNavigation(event, preview)}
-            >
-              {store.name}
-            </Link>
             {footerLinks.length > 0 ? (
               <nav className="shop-footer-links" aria-label="Store information">
                 {footerLinks.map((item, index) => (

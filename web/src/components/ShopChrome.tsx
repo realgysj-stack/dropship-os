@@ -9,7 +9,9 @@ const EMPTY_CHROME: StorefrontChrome = {
   headerLinks: [],
   footerLinks: [],
   footerNote: "",
-  showCart: true,
+  showStoreName: false,
+  showCart: false,
+  showChannelSwitcher: false,
 };
 
 /** Convert an address into a readable temporary wordmark while profile data loads. */
