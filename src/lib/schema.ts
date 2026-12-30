@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS products (
   compare_at_cents INTEGER,
   cost_cents INTEGER NOT NULL,
   supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+  owner_store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
   supplier_sku TEXT NOT NULL DEFAULT '',
   inventory INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active',
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS products (
 );
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
+CREATE INDEX IF NOT EXISTS idx_products_owner_store ON products(owner_store_id);
 
 CREATE TABLE IF NOT EXISTS variants (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
