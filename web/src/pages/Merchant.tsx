@@ -302,12 +302,13 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
     : listings.length === 0
       ? {
           eyebrow: "Step one",
-          title: "Add your first piece from the catalogue",
-          body: "One tap adds a catalogue piece with the price already filled in. Change the price whenever you like.",
+          title: "Build your two product channels",
+          body: "Add your own branded items in Merch, or connect suppliers and curate products in Dropshipping.",
           action: (
-            <button type="button" className="btn btn-solid btn-lg" onClick={() => setView("shelf")}>
-              Add your first piece
-            </button>
+            <div className="next-action-choices">
+              <button type="button" className="btn btn-solid btn-lg" onClick={() => setView("merch")}>Add merch</button>
+              <button type="button" className="btn btn-outline btn-lg" onClick={() => setView("dropshipping")}>Set up dropshipping</button>
+            </div>
           ),
         }
       : {
@@ -921,5 +922,118 @@ function AddListing({
         </p>
       ) : null}
     </div>
+  );
+}
+
+
+/** Create original creator merch and publish it only to this shop's Merch channel. */
+function MerchProductForm({
+  busy,
+  onCreate,
+}: {
+  busy: boolean;
+  onCreate: (input: MerchantProductInput) => Promise<boolean>;
+}) {
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("Merch");
+  const [price, setPrice] = useState("");
+  const [cost, setCost] = useState("0");
+  const [inventory, setInventory] = useState("0");
+  const [imageUrl, setImageUrl] = useState("");
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    const priceCents = Math.round(Number(price) * 100);
+    const costCents = Math.round(Number(cost || "0") * 100);
+    const stock = Number(inventory);
+    if (!title.trim()) { setError("Give your merch item a name."); return; }
+    if (!Number.isSafeInteger(priceCents) || priceCents <= 0) { setError("Enter a retail price above zero."); return; }
+    if (!Number.isSafeInteger(costCents) || costCents < 0) { setError("Enter a valid unit cost."); return; }
+    if (!Number.isSafeInteger(stock) || stock < 0) { setError("Enter whole-number stock, starting at zero."); return; }
+    if (imageUrl.trim()) {
+      try {
+        if (new URL(imageUrl.trim()).protocol !== "https:") throw new Error("unsafe");
+      } catch {
+        setError("Use a full https:// image URL, or leave it blank.");
+        return;
+      }
+    }
+    const ok = await onCreate({
+      title: title.trim(),
+      subtitle: subtitle.trim(),
+      description: description.trim(),
+      category: category.trim() || "Merch",
+      priceCents,
+      costCents,
+      inventory: stock,
+      imageUrl: imageUrl.trim(),
+    });
+    if (ok) {
+      setTitle("");
+      setSubtitle("");
+      setDescription("");
+      setCategory("Merch");
+      setPrice("");
+      setCost("0");
+      setInventory("0");
+      setImageUrl("");
+    }
+  }
+
+  return (
+    <form className="merchant-merch-form" onSubmit={submit}>
+      <div className="merchant-merch-form-head">
+        <div>
+          <h3 className="shelf-add-title">Create your merch</h3>
+          <p className="merchant-card-note">Add a shirt, hoodie, poster, sticker or any original item for your audience.</p>
+        </div>
+        <span className="merchant-channel-chip">YOUR BRAND</span>
+      </div>
+      <div className="merchant-merch-fields">
+        <div className="field">
+          <label className="field-label" htmlFor="merch-title">Product name</label>
+          <input id="merch-title" className="input" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} placeholder="e.g. Creator logo hoodie" required />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-subtitle">Short description</label>
+          <input id="merch-subtitle" className="input" value={subtitle} onChange={(event) => setSubtitle(event.target.value)} maxLength={120} placeholder="A short line customers see first" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-category">Category</label>
+          <input id="merch-category" className="input" value={category} onChange={(event) => setCategory(event.target.value)} maxLength={40} placeholder="Merch" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-image">Product image URL</label>
+          <input id="merch-image" className="input" type="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://…" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-price">Your selling price</label>
+          <input id="merch-price" className="input" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="24.99" required />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-cost">Unit cost (optional)</label>
+          <input id="merch-cost" className="input" inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0.00" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-stock">Stock quantity</label>
+          <input id="merch-stock" className="input" type="number" min="0" step="1" value={inventory} onChange={(event) => setInventory(event.target.value)} />
+        </div>
+        <div className="field merchant-merch-description">
+          <label className="field-label" htmlFor="merch-description">Product details</label>
+          <textarea id="merch-description" className="input textarea" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1200} placeholder="Describe the item, materials, sizing or what makes it special." />
+        </div>
+      </div>
+      {error ? <p className="field-error" role="alert">{error}</p> : null}
+      <div className="merchant-merch-form-actions">
+        <p className="merchant-card-note">This goes only into your Merch section, not the supplier catalogue.</p>
+        <button type="submit" className="btn btn-solid" disabled={busy}>
+          {busy ? "Creating…" : "Create and publish merch"}
+        </button>
+      </div>
+    </form>
   );
 }
