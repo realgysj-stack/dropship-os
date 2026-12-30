@@ -342,3 +342,31 @@ export type MerchantCredential = {
 export type MerchantCredentialsPayload = { credentials: MerchantCredential[]; configured: boolean };
 
 export type MerchantCredentialInput = { provider: string; label: string; secret: string };
+
+/* --------------------------------------------------------- storefront layout */
+
+export type LayoutTheme = {
+  accent: string;
+  mode: "light" | "dark";
+  font: "sans" | "serif" | "mono";
+  radius: "sharp" | "soft" | "round";
+  density: "compact" | "comfortable";
+};
+
+export type LayoutListItem = Record<string, string | number | boolean>;
+export type LayoutPropValue = string | number | boolean | LayoutListItem[];
+
+export type LayoutSection = {
+  id: string;
+  type: string;
+  visible: boolean;
+  props: Record<string, LayoutPropValue>;
+};
+
+export type StoreLayout = {
+  version: number;
+  theme: LayoutTheme;
+  sections: LayoutSection[];
+};
+
+export type LayoutResponse = { layout: StoreLayout };

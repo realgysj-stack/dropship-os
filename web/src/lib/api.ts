@@ -22,7 +22,9 @@ import type {
   ProductListResponse,
   PublicStore,
   ResolvedAddress,
+  StoreLayout,
   StoreSummary,
+  LayoutResponse,
 } from "./types";
 import { SLUG_RE, isReservedSegment, shopSlugFromPath } from "./paths";
 
@@ -106,13 +108,15 @@ export function errorMessage(error: unknown): string {
 }
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   cartToken?: string;
   authToken?: string;
   signal?: AbortSignal;
   /** Skip the X-Store-Slug header for network-wide endpoints (directory, code resolution). */
   skipStoreHeader?: boolean;
+  /** Name a shop explicitly instead of deriving it from the URL (the studio preview). */
+  storeSlug?: string | null;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -121,7 +125,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (cartToken) headers["X-Cart-Token"] = cartToken;
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
-  const storeSlug = skipStoreHeader ? null : currentStoreSlug();
+  const storeSlug = skipStoreHeader ? null : options.storeSlug !== undefined ? options.storeSlug : currentStoreSlug();
   if (storeSlug) headers["X-Store-Slug"] = storeSlug;
 
   let response: Response;
@@ -217,6 +221,19 @@ export function listProducts(query: ProductQuery = {}): Promise<ProductListRespo
   if (query.q) params.set("q", query.q);
   const suffix = params.toString();
   return request<ProductListResponse>(`/api/products${suffix ? `?${suffix}` : ""}`, { signal: query.signal });
+}
+
+/** A named shop's shelf, used by the studio preview where the URL names no shop. */
+export function listStoreProducts(shopSlug: string, query: ProductQuery = {}): Promise<ProductListResponse> {
+  const params = new URLSearchParams();
+  if (query.category) params.set("category", query.category);
+  if (query.sort) params.set("sort", query.sort);
+  if (query.q) params.set("q", query.q);
+  const suffix = params.toString();
+  return request<ProductListResponse>(`/api/products${suffix ? `?${suffix}` : ""}`, {
+    signal: query.signal,
+    storeSlug: shopSlug,
+  });
 }
 
 export async function getProduct(slug: string, signal?: AbortSignal): Promise<ProductDetail> {
@@ -533,4 +550,37 @@ export function deleteMerchantCredential(token: string, id: number): Promise<voi
     authToken: token,
     skipStoreHeader: true,
   });
+}
+
+/* ------------------------------------------------------------ shop studio */
+
+/** The merchant's own storefront layout. Scoped by the bearer token alone. */
+export async function getMerchantLayout(token: string, signal?: AbortSignal): Promise<StoreLayout> {
+  const data = await request<LayoutResponse>("/api/merchants/layout", { authToken: token, signal });
+  return data.layout;
+}
+
+/** Save the whole layout. The API validates every field and names the ones it refused. */
+export async function saveMerchantLayout(token: string, layout: StoreLayout): Promise<StoreLayout> {
+  const data = await request<LayoutResponse>("/api/merchants/layout", {
+    method: "PUT",
+    body: layout,
+    authToken: token,
+  });
+  return data.layout;
+}
+
+/** Drop the custom page and fall back to the default storefront. */
+export async function resetMerchantLayout(token: string): Promise<StoreLayout> {
+  const data = await request<LayoutResponse>("/api/merchants/layout", { method: "DELETE", authToken: token });
+  return data.layout;
+}
+
+/** The public page for a shop, addressed by slug or store code. */
+export async function getStoreLayout(address: string, signal?: AbortSignal): Promise<StoreLayout> {
+  const data = await request<LayoutResponse>(`/api/stores/${encodeURIComponent(address)}/layout`, {
+    signal,
+    skipStoreHeader: true,
+  });
+  return data.layout;
 }

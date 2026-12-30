@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "../router";
-import { getStoreProfile, listProducts } from "../lib/api";
+import { getStoreLayout, getStoreProfile, listProducts } from "../lib/api";
 import { BRAND_NAME } from "../lib/brand";
 import { useAsyncData } from "../lib/use-async-data";
-import { ProductCard } from "../components/ProductCard";
-import { EmptyState, ErrorNotice, ProductGridSkeleton, Skeleton } from "../components/ui";
+import { StorefrontRenderer } from "../components/storefront/StorefrontRenderer";
+import type { CatalogueControls } from "../components/storefront/contract";
+import type { PublicStore, StoreLayout } from "../lib/types";
+import { ProductGridSkeleton, Skeleton } from "../components/ui";
 
 const SORTS = [
   { value: "featured", label: "Featured" },
@@ -22,7 +24,54 @@ function readSort(value: string | null): SortValue {
 
 const EMPTY_CATALOGUE = { products: [], categories: [], total: 0 };
 
-/** A single shop's storefront: its own poster hero, then the pieces it has shelved. */
+/**
+ * The page a shop falls back to when its saved layout cannot be read: the classic storefront,
+ * a hero carrying the shop's own words followed by its whole catalogue, filters and all.
+ */
+function fallbackLayout(store: PublicStore): StoreLayout {
+  return {
+    version: 1,
+    theme: {
+      accent: store.themeColor || "",
+      mode: "light",
+      font: "sans",
+      radius: "soft",
+      density: "comfortable",
+    },
+    sections: [
+      {
+        id: "hero",
+        type: "hero",
+        visible: true,
+        props: {
+          eyebrow: "Shop",
+          title: store.name,
+          subtitle: store.tagline || "",
+          description: store.description || "",
+          ctaLabel: "",
+          ctaHref: "",
+          imageUrl: "",
+          align: "left",
+          height: "tall",
+        },
+      },
+      {
+        id: "catalogue",
+        type: "catalogue",
+        visible: true,
+        props: {
+          title: "Shop all",
+          subtitle: "",
+          showSearch: true,
+          showSort: true,
+          columns: "4",
+        },
+      },
+    ],
+  };
+}
+
+/** A single shop's storefront: the page its owner saved, or the classic sweep if that is unreadable. */
 export function ShopPage({ slug }: { slug: string }) {
   const searchParams = useSearchParams();
   const navigate = useNavigate();
@@ -62,6 +111,13 @@ export function ShopPage({ slug }: { slug: string }) {
     [slug, shopIsOpen, category, sort, debouncedQuery],
   );
 
+  // The merchant's own page. A shop with no saved layout gets the server's default document,
+  // so a failure here means we fall back to the built-in page below rather than to nothing.
+  const savedLayout = useAsyncData<StoreLayout | null>(
+    (signal) => (shopIsOpen ? getStoreLayout(slug, signal) : Promise.resolve(null)),
+    [slug, shopIsOpen],
+  );
+
   const store = profile.data;
   const shopName = store?.name ?? slug;
 
@@ -71,7 +127,8 @@ export function ShopPage({ slug }: { slug: string }) {
     }
   }, [profile.status, profile.data?.name]);
 
-  const accent = { "--shop-accent": store?.themeColor || "#e11d2a" } as CSSProperties;
+  const layout = useMemo(() => (store ? savedLayout.data ?? fallbackLayout(store) : null), [savedLayout.data, store]);
+
   const categories = catalogue.data?.categories ?? [];
   const products = catalogue.data?.products ?? [];
   const total = catalogue.data?.total ?? products.length;
@@ -113,11 +170,45 @@ export function ShopPage({ slug }: { slug: string }) {
     return label;
   }, [catalogue.status, catalogue.data, total, debouncedQuery, category]);
 
-  return (
-    <div className="page shop-page">
-      <section className="shop-hero" style={accent}>
-        <div className="shell shop-hero-inner">
-          {profile.status === "error" ? (
+  // Everything the catalogue section needs to drive this page's filters and read its results.
+  const controls: CatalogueControls = {
+    query,
+    onQuery: (value: string) => setQuery(value),
+    sort,
+    onSort,
+    activeCategory: category,
+    onCategory,
+    summary,
+    // Keep the shelf on screen while a new filter loads; only an empty first load shows the skeleton.
+    status: catalogue.data ? "ready" : catalogue.status,
+    hasFilters,
+    onClear: clearFilters,
+    onRetry: catalogue.reload,
+  };
+
+  if (profile.status !== "error" && (!store || (savedLayout.status === "loading" && !savedLayout.data))) {
+    return (
+      <div className="page shop-page">
+        <section className="shop-hero">
+          <div className="shell shop-hero-inner">
+            <p className="eyebrow">Shop</p>
+            <Skeleton className="skeleton-title shop-hero-name-skeleton" />
+          </div>
+        </section>
+        <section className="section section-tight">
+          <div className="shell">
+            <ProductGridSkeleton count={4} note="Loading items" />
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (profile.status === "error" || !store || !layout) {
+    return (
+      <div className="page shop-page">
+        <section className="shop-hero">
+          <div className="shell shop-hero-inner">
             <div className="shop-hero-missing">
               <p className="eyebrow">Shop not found</p>
               <h1 className="shop-hero-name">{slug}</h1>
@@ -131,151 +222,26 @@ export function ShopPage({ slug }: { slug: string }) {
                 </button>
               </div>
             </div>
-          ) : (
-            <>
-              <p className="eyebrow">Shop</p>
-              {store ? (
-                <h1 className="shop-hero-name">{store.name}</h1>
-              ) : (
-                <Skeleton className="skeleton-title shop-hero-name-skeleton" />
-              )}
-              {store?.tagline ? <p className="shop-hero-tagline">{store.tagline}</p> : null}
-              {store?.description ? <p className="shop-hero-desc">{store.description}</p> : null}
-              <p className="shop-hero-meta">
-                <span className="shop-hero-slug">/{slug}</span>
-                <span aria-hidden="true"> · </span>
-                <Link to="/shops" className="text-link">
-                  All shops
-                </Link>
-              </p>
-            </>
-          )}
-        </div>
-      </section>
-
-      {profile.status === "error" ? null : (
-        <section className="section section-tight" aria-labelledby="shop-all-title">
-          <div className="shell">
-            <div className="section-head">
-              <div>
-                <p className="eyebrow">The shelf</p>
-                <h2 className="section-title" id="shop-all-title">
-                  Shop all
-                </h2>
-              </div>
-              <p className="results-count" role="status" aria-live="polite">
-                {summary}
-              </p>
-            </div>
-
-            <section className="filters" aria-label={`Filter what ${shopName} sells`}>
-              <div className="filter-search">
-                <label className="filter-label" htmlFor="shop-search">
-                  Search this shop
-                </label>
-                <div className="search-field">
-                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
-                    <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-                    <path d="M16 16l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                  </svg>
-                  <input
-                    id="shop-search"
-                    className="input search-input"
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Headphones, lamp, bottle…"
-                    autoComplete="off"
-                  />
-                </div>
-              </div>
-
-              <div className="filter-sort">
-                <label className="filter-label" htmlFor="shop-sort">
-                  Sort by
-                </label>
-                <select id="shop-sort" className="input select" value={sort} onChange={(event) => onSort(event.target.value)}>
-                  {SORTS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </section>
-
-            {categories.length > 0 ? (
-              <div className="chip-row" role="group" aria-label="Filter by category">
-                <button
-                  type="button"
-                  className={`chip chip-filter${category === "" ? " is-active" : ""}`}
-                  aria-pressed={category === ""}
-                  onClick={() => onCategory("")}
-                >
-                  All
-                </button>
-                {categories.map((option) => (
-                  <button
-                    key={option.name}
-                    type="button"
-                    className={`chip chip-filter${category === option.name ? " is-active" : ""}`}
-                    aria-pressed={category === option.name}
-                    onClick={() => onCategory(option.name)}
-                  >
-                    {option.name}
-                    <span className="chip-count">{option.count}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
-            {catalogue.status === "error" ? (
-              <ErrorNotice
-                title="We couldn't load this shop's shelf"
-                message={catalogue.error ?? "Please try again in a moment."}
-                onRetry={catalogue.reload}
-              />
-            ) : catalogue.status === "loading" && !catalogue.data ? (
-              <ProductGridSkeleton count={4} note="Loading items" />
-            ) : products.length === 0 && !hasFilters ? (
-              <EmptyState
-                title={`${shopName} hasn't shelved anything yet`}
-                message="The shop is open, but its shelves are still empty. Check back shortly."
-              >
-                <Link to="/shops" className="btn btn-solid">
-                  Browse other shops
-                </Link>
-              </EmptyState>
-            ) : products.length === 0 ? (
-              <EmptyState
-                title="Nothing matches that"
-                message="Try a broader term, another category, or clear the filters to see the whole shelf."
-              >
-                <button type="button" className="btn btn-solid" onClick={clearFilters}>
-                  Clear filters
-                </button>
-              </EmptyState>
-            ) : (
-              <div
-                className={`product-grid${catalogue.status === "loading" ? " is-updating" : ""}`}
-                aria-busy={catalogue.status === "loading"}
-              >
-                {products.map((product, index) => (
-                  <ProductCard product={product} key={product.id} shop={slug} priority={index < 2} />
-                ))}
-              </div>
-            )}
-
-            {hasFilters ? (
-              <p className="shop-all-reset">
-                <button type="button" className="text-link text-link-block" onClick={clearFilters}>
-                  Shop all of {shopName}
-                </button>
-              </p>
-            ) : null}
           </div>
         </section>
-      )}
+      </div>
+    );
+  }
+
+  // A page without a hero has no visible top-level heading, so name the shop for screen readers.
+  const hasHero = layout.sections.some((section) => section.visible && section.type === "hero");
+
+  return (
+    <div className="page shop-page">
+      {hasHero ? null : <h1 className="sr-only">{shopName}</h1>}
+      <StorefrontRenderer
+        layout={layout}
+        store={store}
+        products={products}
+        categories={categories}
+        mode="live"
+        controls={controls}
+      />
     </div>
   );
 }

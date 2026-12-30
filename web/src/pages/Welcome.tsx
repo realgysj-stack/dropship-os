@@ -316,9 +316,9 @@ export function WelcomePage() {
                 <span className="wiz-choice-title">Use this shop</span>
                 <span className="wiz-choice-note">Open {shopHref} and start sharing it.</span>
               </a>
-              <Link to="/merchant?setup=new" className="wiz-choice">
+              <Link to="/merchant/studio" className="wiz-choice">
                 <span className="wiz-choice-title">Start from scratch</span>
-                <span className="wiz-choice-note">Open the workshop with a clean slate and build it again.</span>
+                <span className="wiz-choice-note">Open the page editor and build every section yourself.</span>
               </Link>
             </div>
           </section>

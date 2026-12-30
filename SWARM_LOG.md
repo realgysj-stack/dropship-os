@@ -643,3 +643,50 @@ moving it to write-only paths needs a wider cart-flow change; a few merchant and
 handlers resolve their session outside the `try`, so a database failure there surfaces as a
 framework 500 rather than the route's own message; and per-caller keys trust the first
 `X-Forwarded-For` entry, which is only as trustworthy as the proxy in front of the app.
+
+## Round 3 — the storefront studio
+
+Scope: a merchant who does not want the fixed template shop gets a real page editor — a large
+three-pane panel with the live page in the middle and the tools beside it — and the public shop
+page renders whatever that editor saved. The owner-facing dashboard was rebuilt as the
+neon "merchant analytics" board, distinct from the admin surface.
+
+### What shipped
+
+| Area | Where | What it does |
+| --- | --- | --- |
+| Layout document | `src/lib/store-layout.ts` | One validated, versioned page document: 15 section types with per-prop schemas, 24-section and 48 kB ceilings, text sanitising, href allow-list, `defaultLayout` and `blankLayout`. |
+| Merchant API | `src/app/api/merchants/layout/route.ts` | `GET`/`PUT`/`DELETE`, store always derived from the bearer token, invalid fields named back to the editor. |
+| Public API | `src/app/api/stores/[address]/layout/route.ts` | Public read by slug or code; master store and closed shops answer 404 exactly like an unknown address. |
+| Renderer | `web/src/components/storefront/StorefrontRenderer.tsx` + `sections/*` | One renderer for the live shop and the studio preview, so what the merchant edits is what a customer gets. Every section anchors to its own id, so in-page links resolve. |
+| Studio | `web/src/pages/Studio.tsx`, `web/src/components/studio/*` | Three panes: element palette with search and groups, page outline with hide/reorder/duplicate/delete, live canvas at three widths with click-to-select, inspector per section plus page theme. Undo/redo, ⌘S save, delete and alt-arrow reorder, unsaved-changes guard. |
+| Shop page | `web/src/pages/Shop.tsx` | Renders the saved page while keeping every existing filter, sort, search, debounce and URL behaviour; falls back to a page built from the store profile if the layout call fails. |
+| Dashboard | `web/src/pages/Analytics.tsx` | Owner-facing board: five statistic cards with sparklines, revenue line chart, revenue-split donut, top products, recent orders. Every figure comes from the merchant dashboard payload. |
+| Styles | `web/src/storefront.css`, `studio.css`, `analytics.css` | 3 500 lines across the three surfaces, mobile-first, reduced-motion aware, focus-visible rings throughout. |
+
+### Verification
+
+- `npx tsc --noEmit` clean at the repo root and in `web/`.
+- `npx vitest run` 58 files / 813 tests pass, including 18 new tests for the layout validator.
+- `npm run build` OK at the root; the Vite build of `web/` is OK.
+- Rendered, not just compiled: the storefront was server-rendered with all 15 sections and
+  screenshotted in light and dark themes; the studio and the dashboard were rendered in a browser
+  with stubbed API responses and driven through select, add, outline and mobile widths.
+
+### Defects found by rendering, and fixed
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Product titles invisible on catalogue cards | The shared card carries the site's dark surface; the storefront theme set dark ink on it | `.sf-products .card` now takes the merchant's surface and ink (`web/src/storefront.css`) |
+| Selected section showed only its bottom edge | An outer outline is clipped by the canvas frame; an inset shadow is painted under the section's own background | Selection is a child overlay pseudo-element (`web/src/studio.css`) |
+| Studio top bar clipped the Save button at 390 px | Five actions on one row could not fit | The actions wrap onto their own row below 620 px (`web/src/studio.css`) |
+| Dashboard said "Net Sales" over a 30-day figure and "Conversion rate" over units per order | Two labels overstated what the data measures | Relabelled "Last 30 days" and "Items per order" (`web/src/pages/Analytics.tsx`) |
+| Empty `src=""` on product imagery | `ProductCard` rendered an empty hero attribute | Guarded (`web/src/components/ProductCard.tsx`) |
+| Catalogue blanked on every debounced keystroke | The section only knows `loading`, so it replaced the grid | The shop page reports a loaded shelf as ready while a refresh is in flight (`web/src/pages/Shop.tsx`) |
+| Dashboard sidebar linked to `/analytics` and three dead `/merchant` pages | Navigation written before the routes existed | Points at the real routes: overview, workshop, studio, storefront, discounts, shipping, settings |
+
+Accepted and not changed: the newsletter card is a deliberately narrow panel rather than
+full-bleed; `columnClass()` in `web/src/components/storefront/contract.tsx` is unused and styled
+nowhere, so a future section that calls it would render unstyled; hero and banner copy switches to
+light ink via `:has()`, which older browsers ignore; and the dashboard chart keeps
+`preserveAspectRatio="none"`, so its inline labels compress on narrow screens.

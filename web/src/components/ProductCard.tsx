@@ -23,7 +23,7 @@ export function ProductCard({
     <article className={`card${stock.purchasable ? "" : " card-out"}`}>
       <Link to={href} className="card-media" tabIndex={-1} aria-hidden="true">
         <img
-          src={product.hero}
+          src={product.hero || undefined}
           alt=""
           loading={priority ? "eager" : "lazy"}
           decoding="async"

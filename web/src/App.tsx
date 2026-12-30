@@ -20,6 +20,8 @@ import { SellPage } from "./pages/Sell";
 import { WelcomePage } from "./pages/Welcome";
 import { MerchantPage } from "./pages/Merchant";
 import { MerchantSettingsPage } from "./pages/MerchantSettings";
+import { StudioPage } from "./pages/Studio";
+import { AnalyticsPage } from "./pages/Analytics";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -72,6 +74,8 @@ function useDocumentTitle() {
     else if (pathname === "/sell/welcome") title = `Welcome — ${brand}`;
     else if (pathname === "/merchant") title = `Merchant workshop — ${brand}`;
     else if (pathname === "/merchant/settings") title = `Shop settings — ${brand}`;
+    else if (pathname === "/merchant/studio") title = `Storefront studio — ${brand}`;
+    else if (pathname === "/merchant/overview") title = `Shop overview — ${brand}`;
     else if (pathname.startsWith("/s/")) title = `Finding that shop — ${brand}`;
     // Shop and product pages set their own title from the shop's name once it loads.
     document.title = title;
@@ -89,6 +93,8 @@ function Routes() {
   if (pathname === "/sell/welcome") return <WelcomePage />;
   if (pathname === "/merchant") return <MerchantPage />;
   if (pathname === "/merchant/settings") return <MerchantSettingsPage />;
+  if (pathname === "/merchant/studio") return <StudioPage />;
+  if (pathname === "/merchant/overview") return <AnalyticsPage />;
 
   if (pathname === "/cart") return <CartPage />;
   if (pathname === "/checkout") return <CheckoutPage />;
@@ -128,21 +134,46 @@ function Routes() {
   return <NotFoundPage />;
 }
 
+/**
+ * The studio and the owner dashboard are working surfaces, not shop pages: they own the whole
+ * viewport, so they render without the storefront header, footer or assistant over the top.
+ */
+function Frame() {
+  const { pathname } = useLocation();
+  const bare = pathname === "/merchant/studio" || pathname === "/merchant/overview";
+
+  if (bare) {
+    return (
+      <main id="main" tabIndex={-1}>
+        <ErrorBoundary>
+          <Routes />
+        </ErrorBoundary>
+      </main>
+    );
+  }
+
+  return (
+    <>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <Header />
+      <main id="main" tabIndex={-1}>
+        <ErrorBoundary>
+          <Routes />
+        </ErrorBoundary>
+      </main>
+      <Footer />
+      <Assistant />
+    </>
+  );
+}
+
 export function App() {
   return (
     <RouterProvider>
       <CartProvider>
-        <a className="skip-link" href="#main">
-          Skip to content
-        </a>
-        <Header />
-        <main id="main" tabIndex={-1}>
-          <ErrorBoundary>
-            <Routes />
-          </ErrorBoundary>
-        </main>
-        <Footer />
-        <Assistant />
+        <Frame />
       </CartProvider>
     </RouterProvider>
   );

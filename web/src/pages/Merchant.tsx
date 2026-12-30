@@ -363,6 +363,12 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
               </p>
             </div>
             <div className="canvas-actions">
+              <Link to="/merchant/overview" className="btn btn-quiet btn-sm">
+                Overview
+              </Link>
+              <Link to="/merchant/studio" className="btn btn-solid btn-sm">
+                Edit page
+              </Link>
               <a href={shareHref} className="btn btn-outline btn-sm" target="_blank" rel="noreferrer">
                 View shop
               </a>

@@ -347,6 +347,14 @@ CREATE TABLE IF NOT EXISTS store_discounts (
 );
 CREATE INDEX IF NOT EXISTS idx_store_discounts_store ON store_discounts(store_id, active);
 
+-- The storefront page a merchant builds in the studio: one validated JSON document per store.
+-- A store with no row renders the default layout, so existing shops keep their shape.
+CREATE TABLE IF NOT EXISTS store_layouts (
+  store_id INTEGER PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
+  layout TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Supplier API secrets. Only ciphertext is stored; the plaintext never touches this table.
 -- last4 is the only fragment of the secret that may ever leave the server.
 CREATE TABLE IF NOT EXISTS store_credentials (
