@@ -56,6 +56,7 @@ export function mapProduct(row: Row, variants: Variant[] = []): Product {
     compareAt: row.compare_at_cents == null ? null : n(row.compare_at_cents),
     cost: n(row.cost_cents),
     supplierId: row.supplier_id == null ? null : n(row.supplier_id),
+    ownerStoreId: row.owner_store_id == null ? null : n(row.owner_store_id),
     supplierName: row.supplier_name == null ? null : s(row.supplier_name),
     supplierSku: s(row.supplier_sku),
     inventory: n(row.inventory),
@@ -79,11 +80,15 @@ export type ProductQuery = {
   sort?: "featured" | "price-asc" | "price-desc" | "rating" | "newest";
   limit?: number;
   includeDraft?: boolean;
+  channel?: "merch" | "dropshipping";
 };
 
 export function listProducts(query: ProductQuery = {}): Product[] {
   const clauses: string[] = [];
   const params: unknown[] = [];
+  clauses.push("p.owner_store_id IS NULL");
+  if (query.channel === "merch") clauses.push("p.supplier_id IS NULL");
+  if (query.channel === "dropshipping") clauses.push("p.supplier_id IS NOT NULL");
   if (!query.includeDraft) clauses.push("p.status = 'active'");
   if (query.category && query.category !== "All") {
     clauses.push("LOWER(p.category) = LOWER(?)");
@@ -112,7 +117,7 @@ export function listProducts(query: ProductQuery = {}): Product[] {
 }
 
 export function getProductBySlug(slug: string): Product | null {
-  const row = db().prepare(`${PRODUCT_SELECT} WHERE p.slug = ?`).get(slug) as Row | undefined;
+  const row = db().prepare(`${PRODUCT_SELECT} WHERE p.owner_store_id IS NULL AND p.slug = ?`).get(slug) as Row | undefined;
   if (!row) return null;
   const variants = db()
     .prepare("SELECT * FROM variants WHERE product_id = ? ORDER BY id")
@@ -132,7 +137,7 @@ export function getCategories(): { name: string; count: number }[] {
 export function getRelatedProducts(product: Product, limit = 4): Product[] {
   const rows = db()
     .prepare(
-      `${PRODUCT_SELECT} WHERE p.status = 'active' AND p.id != ? ORDER BY (p.category = ?) DESC, p.rating DESC LIMIT ?`,
+      `${PRODUCT_SELECT} WHERE p.owner_store_id IS NULL AND p.status = 'active' AND p.id != ? ORDER BY (p.category = ?) DESC, p.rating DESC LIMIT ?`,
     )
     .all(product.id, product.category, limit) as Row[];
   return rows.map((row) => mapProduct(row));

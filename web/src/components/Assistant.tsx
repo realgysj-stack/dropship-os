@@ -158,6 +158,7 @@ function normaliseProducts(value: unknown): AssistantProduct[] {
       reviews: asCount(product.reviews),
       inventory: asCount(product.inventory),
       category: asText(product.category),
+      channel: product.channel === "dropshipping" ? "dropshipping" : "merch",
       badge: typeof product.badge === "string" ? product.badge : null,
     });
   }
@@ -582,6 +583,9 @@ function ProductResults({ products, onNavigate }: { products: AssistantProduct[]
   return (
     <ul className="asst-products" aria-label={shown.length === 1 ? "Product result" : "Product results"}>
       {shown.map((product) => {
+        const storeSlug = currentStoreSlug();
+        const productHref = productPath(storeSlug, product.slug);
+        const href = storeSlug ? `${productHref}?channel=${product.channel}` : productHref;
         const soldOut = !(product.inventory > 0);
         const compare =
           typeof product.compareAtCents === "number" && product.compareAtCents > product.priceCents
@@ -590,7 +594,7 @@ function ProductResults({ products, onNavigate }: { products: AssistantProduct[]
         return (
           <li key={product.id}>
             <div className={`asst-product${soldOut ? " is-out" : ""}`}>
-              <Link to={productPath(currentStoreSlug(), product.slug)} className="asst-product-link" onClick={onNavigate}>
+              <Link to={href} className="asst-product-link" onClick={onNavigate}>
                 <span className="asst-product-media">
                   <img src={product.hero} alt="" width={140} height={175} loading="lazy" decoding="async" />
                 </span>

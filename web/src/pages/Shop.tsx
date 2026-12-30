@@ -33,9 +33,11 @@ export function ShopPage({ slug }: { slug: string }) {
 
   const urlCategory = searchParams.get("category") ?? "";
   const urlSort = readSort(searchParams.get("sort"));
+  const urlChannel = searchParams.get("channel") === "dropshipping" ? "dropshipping" : "merch";
 
   const [category, setCategory] = useState(urlCategory);
   const [sort, setSort] = useState<SortValue>(urlSort);
+  const [channel, setChannel] = useState<"merch" | "dropshipping">(urlChannel);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState(query);
 
@@ -43,7 +45,8 @@ export function ShopPage({ slug }: { slug: string }) {
   useEffect(() => {
     setCategory(urlCategory);
     setSort(urlSort);
-  }, [urlCategory, urlSort, slug]);
+    setChannel(urlChannel);
+  }, [urlCategory, urlSort, urlChannel, slug]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 280);
@@ -57,11 +60,12 @@ export function ShopPage({ slug }: { slug: string }) {
         ? listProducts({
             category: category || undefined,
             sort,
+            channel,
             q: debouncedQuery || undefined,
             signal,
           })
         : Promise.resolve(EMPTY_CATALOGUE),
-    [slug, shopIsOpen, category, sort, debouncedQuery],
+    [slug, shopIsOpen, category, sort, channel, debouncedQuery],
   );
 
   // The merchant's own page. A shop that has never saved one has an empty page, so an empty
@@ -90,12 +94,22 @@ export function ShopPage({ slug }: { slug: string }) {
   const total = catalogue.data?.total ?? products.length;
   const hasFilters = Boolean(category || debouncedQuery);
 
-  const updateUrl = (nextCategory: string, nextSort: SortValue) => {
+  const updateUrl = (nextCategory: string, nextSort: SortValue, nextChannel: "merch" | "dropshipping" = channel) => {
     const params = new URLSearchParams();
+    params.set("channel", nextChannel);
     if (nextCategory) params.set("category", nextCategory);
     if (nextSort !== "featured") params.set("sort", nextSort);
     const suffix = params.toString();
     navigate(`/${slug}${suffix ? `?${suffix}` : ""}`, { replace: true });
+  };
+
+  const onChannel = (next: "merch" | "dropshipping") => {
+    setChannel(next);
+    setCategory("");
+    setQuery("");
+    setDebouncedQuery("");
+    setSort("featured");
+    updateUrl("", "featured", next);
   };
 
   const onCategory = (name: string) => {
@@ -114,7 +128,7 @@ export function ShopPage({ slug }: { slug: string }) {
     setQuery("");
     setDebouncedQuery("");
     setSort("featured");
-    navigate(`/${slug}`, { replace: true });
+    navigate(`/${slug}?channel=${channel}`, { replace: true });
   };
 
   const summary = useMemo(() => {
@@ -216,6 +230,28 @@ export function ShopPage({ slug }: { slug: string }) {
   return (
     <div className="page shop-page">
       {hasHero ? null : <h1 className="sr-only">{shopName}</h1>}
+      <div className="shop-channel-tabs shell" role="tablist" aria-label="Store sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={channel === "merch"}
+          className={`shop-channel-tab${channel === "merch" ? " is-active" : ""}`}
+          onClick={() => onChannel("merch")}
+        >
+          Merch
+          <span>Original designs from {shopName}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={channel === "dropshipping"}
+          className={`shop-channel-tab${channel === "dropshipping" ? " is-active" : ""}`}
+          onClick={() => onChannel("dropshipping")}
+        >
+          Shop
+          <span>Curated products shipped by suppliers</span>
+        </button>
+      </div>
       <StorefrontRenderer
         layout={layout}
         store={store}

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "../router";
+import { Link, useSearchParams } from "../router";
 import { BRAND_NAME } from "../lib/brand";
 import { useCart } from "../lib/cart-context";
 import { getStoreProfile } from "../lib/api";
@@ -30,6 +30,8 @@ function nameFromSlug(slug: string): string {
 export function ShopChrome({ slug, children }: { slug: string; children: ReactNode }) {
   const profile = useAsyncData((signal) => getStoreProfile(slug, signal), [slug]);
   const { itemCount } = useCart();
+  const searchParams = useSearchParams();
+  const channel = searchParams.get("channel") === "dropshipping" ? "dropshipping" : "merch";
   const name = profile.data?.name || nameFromSlug(slug);
 
   return (
@@ -41,7 +43,8 @@ export function ShopChrome({ slug, children }: { slug: string; children: ReactNo
           </Link>
 
           <nav className="shop-bar-nav" aria-label="Shop">
-            <Link to={`/${slug}`}>Shop all</Link>
+            <Link to={`/${slug}?channel=merch`} aria-current={channel === "merch" ? "page" : undefined}>Merch</Link>
+            <Link to={`/${slug}?channel=dropshipping`} aria-current={channel === "dropshipping" ? "page" : undefined}>Shop</Link>
             <Link to="/policies/shipping">Shipping</Link>
             <Link to="/policies/returns">Returns</Link>
           </nav>

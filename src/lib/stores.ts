@@ -183,8 +183,10 @@ function sortClause(sort: ProductQuery["sort"]): string {
 export function listStoreProducts(storeId: number, query: ProductQuery = {}): Product[] {
   // The master store has no listing rows by design; it sells the catalogue itself.
   if (getStoreById(storeId)?.isMaster) return listProducts(query);
-  const clauses = ["sl.store_id = ?", "sl.visible = 1", "p.status = 'active'"];
-  const params: unknown[] = [storeId];
+  const clauses = ["sl.store_id = ?", "sl.visible = 1", "p.status = 'active'", "(p.owner_store_id IS NULL OR p.owner_store_id = ?)"];
+  const params: unknown[] = [storeId, storeId];
+  if (query.channel === "merch") clauses.push("p.supplier_id IS NULL");
+  if (query.channel === "dropshipping") clauses.push("p.supplier_id IS NOT NULL");
   if (query.category && query.category !== "All") {
     clauses.push("LOWER(p.category) = LOWER(?)");
     params.push(query.category);
@@ -203,8 +205,8 @@ export function listStoreProducts(storeId: number, query: ProductQuery = {}): Pr
 
 export function getStoreProductBySlug(storeId: number, slug: string): Product | null {
   const row = db()
-    .prepare(`${listingSelect("sl.store_id = ? AND sl.visible = 1 AND p.status = 'active' AND p.slug = ?")}`)
-    .get(storeId, slug) as Row | undefined;
+    .prepare(`${listingSelect("sl.store_id = ? AND sl.visible = 1 AND p.status = 'active' AND (p.owner_store_id IS NULL OR p.owner_store_id = ?) AND p.slug = ?")}`)
+    .get(storeId, storeId, slug) as Row | undefined;
   if (!row) return null;
   const variants = db()
     .prepare("SELECT * FROM variants WHERE product_id = ? ORDER BY id")
@@ -212,15 +214,17 @@ export function getStoreProductBySlug(storeId: number, slug: string): Product | 
   return mapListing(row, variants.map((v) => mapVariant(v)));
 }
 
-export function getStoreCategories(storeId: number): { name: string; count: number }[] {
+export function getStoreCategories(storeId: number, channel?: "merch" | "dropshipping"): { name: string; count: number }[] {
   const rows = db()
     .prepare(
       `SELECT p.category AS name, COUNT(*) AS count
        FROM store_listings sl JOIN products p ON p.id = sl.product_id
        WHERE sl.store_id = ? AND sl.visible = 1 AND p.status = 'active'
+         AND (p.owner_store_id IS NULL OR p.owner_store_id = ?)
+         AND (? IS NULL OR (? = 'merch' AND p.supplier_id IS NULL) OR (? = 'dropshipping' AND p.supplier_id IS NOT NULL))
        GROUP BY p.category COLLATE NOCASE ORDER BY count DESC`,
     )
-    .all(storeId) as Row[];
+    .all(storeId, storeId, channel ?? null, channel ?? null, channel ?? null) as Row[];
   return rows.map((r) => ({ name: s(r.name), count: n(r.count) }));
 }
 
@@ -354,10 +358,12 @@ export function createListing(input: {
   if (store.isMaster) {
     return { ok: false, error: "The master store sells the catalogue directly; it needs no listings." };
   }
-  const product = db().prepare("SELECT id FROM products WHERE id = ?").get(input.productId) as
+  const product = db().prepare("SELECT id, owner_store_id FROM products WHERE id = ?").get(input.productId) as
     | Row
     | undefined;
-  if (!product) return { ok: false, error: "That product does not exist." };
+  if (!product || (product.owner_store_id != null && n(product.owner_store_id) !== store.id)) {
+    return { ok: false, error: "That product is not available to this shop." };
+  }
   const existing = getListing(input.storeId, input.productId);
   if (existing) return { ok: false, error: "That product is already in this store." };
   try {

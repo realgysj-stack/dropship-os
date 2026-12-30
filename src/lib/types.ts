@@ -19,6 +19,7 @@ export type Product = {
   compareAt: number | null;
   cost: number;
   supplierId: number | null;
+  ownerStoreId: number | null;
   supplierName: string | null;
   supplierSku: string;
   inventory: number;

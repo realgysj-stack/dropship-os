@@ -560,3 +560,73 @@
     transition: none;
   }
 }
+
+
+/* ------------------------------------------------ Merch / dropshipping channels */
+.next-action-choices,
+.dropship-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.merchant-merch-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 18px;
+  padding: clamp(14px, 2.5vw, 22px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 16px);
+  background: var(--surface-2);
+}
+.merchant-merch-form-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.merchant-channel-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: .65rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+.merchant-merch-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.merchant-merch-description { grid-column: 1 / -1; }
+.merchant-merch-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.merchant-merch-form-actions p { max-width: 48ch; margin: 0; }
+.merchant-merch-catalogue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.dropship-setup-card { display: flex; flex-direction: column; gap: 10px; }
+.dropship-setup-card .merchant-card-title,
+.dropship-setup-card .merchant-card-note { margin: 0; }
+@media (max-width: 620px) {
+  .merchant-merch-fields { grid-template-columns: minmax(0, 1fr); }
+  .merchant-merch-description { grid-column: auto; }
+  .merchant-merch-form-actions { align-items: stretch; }
+  .merchant-merch-form-actions .btn { width: 100%; }
+}

@@ -46,6 +46,8 @@ export type DashboardListing = {
   priceCents: number;
   masterPriceCents: number;
   visible: boolean;
+  channel: "merch" | "dropshipping";
+  supplierName: string | null;
 };
 
 export type CatalogueItem = {
@@ -54,7 +56,20 @@ export type CatalogueItem = {
   title: string;
   category: string;
   masterPriceCents: number;
+  channel: "merch" | "dropshipping";
+  supplierName: string | null;
   listing: { id: number; priceCents: number; visible: boolean } | null;
+};
+
+export type MerchantProductInput = {
+  title: string;
+  subtitle: string;
+  description: string;
+  category: string;
+  priceCents: number;
+  costCents: number;
+  inventory: number;
+  imageUrl: string;
 };
 
 export type MerchantAnalytics = {
@@ -605,11 +620,12 @@ function analyticsFor(storeId: number): MerchantAnalytics {
 function catalogueFor(storeId: number): CatalogueItem[] {
   const rows = db()
     .prepare(
-      `SELECT p.id, p.slug, p.title, p.category, p.price_cents,
+      `SELECT p.id, p.slug, p.title, p.category, p.price_cents, p.supplier_id, sp.name AS supplier_name,
               sl.id AS listing_id, sl.price_cents AS listing_price, sl.visible AS listing_visible
        FROM products p
+       LEFT JOIN suppliers sp ON sp.id = p.supplier_id
        LEFT JOIN store_listings sl ON sl.product_id = p.id AND sl.store_id = ?
-       WHERE p.status = 'active'
+       WHERE p.status = 'active' AND p.owner_store_id IS NULL
        ORDER BY p.title ASC LIMIT 200`,
     )
     .all(storeId) as Row[];
@@ -619,6 +635,8 @@ function catalogueFor(storeId: number): CatalogueItem[] {
     title: s(row.title),
     category: s(row.category),
     masterPriceCents: n(row.price_cents),
+    channel: row.supplier_id == null ? "merch" : "dropshipping",
+    supplierName: row.supplier_name == null ? null : s(row.supplier_name),
     listing:
       row.listing_id == null
         ? null
@@ -629,8 +647,10 @@ function catalogueFor(storeId: number): CatalogueItem[] {
 function listingsFor(storeId: number): DashboardListing[] {
   const rows = db()
     .prepare(
-      `SELECT sl.id, sl.product_id, sl.price_cents, sl.visible, p.title, p.price_cents AS master_price
+      `SELECT sl.id, sl.product_id, sl.price_cents, sl.visible, p.title, p.price_cents AS master_price,
+              p.supplier_id, sp.name AS supplier_name
        FROM store_listings sl JOIN products p ON p.id = sl.product_id
+       LEFT JOIN suppliers sp ON sp.id = p.supplier_id
        WHERE sl.store_id = ? ORDER BY sl.id`,
     )
     .all(storeId) as Row[];
@@ -641,6 +661,8 @@ function listingsFor(storeId: number): DashboardListing[] {
     priceCents: n(row.price_cents),
     masterPriceCents: n(row.master_price),
     visible: n(row.visible) === 1,
+    channel: row.supplier_id == null ? "merch" : "dropshipping",
+    supplierName: row.supplier_name == null ? null : s(row.supplier_name),
   }));
 }
 
@@ -672,6 +694,78 @@ export function merchantDashboard(merchant: Merchant): MerchantDashboard {
 }
 
 /* --------------------------------- selling --------------------------------- */
+
+
+/**
+ * Create a merchant-owned merch item. It is stored in the same product/cart/order tables as
+ * supplier products, but owner_store_id keeps it private to this shop. A matching listing is
+ * created in one transaction, so it appears on the shop immediately without entering the
+ * shared dropship catalogue.
+ */
+export function createMerchantProduct(merchant: Merchant, input: MerchantProductInput): Result<{ id: number; listingId: number }> {
+  const store = getStoreById(merchant.storeId);
+  if (!store || store.isMaster) return { ok: false, error: "This account cannot create products for that shop." };
+  if (getLicence(store.id).status !== "paid") return { ok: false, error: "Pay the shop licence before publishing merch." };
+
+  const title = typeof input.title === "string" ? input.title.trim().replace(/\s+/g, " ") : "";
+  const subtitle = typeof input.subtitle === "string" ? input.subtitle.trim().replace(/\s+/g, " ") : "";
+  const description = typeof input.description === "string" ? input.description.trim() : "";
+  const category = typeof input.category === "string" ? input.category.trim().replace(/\s+/g, " ") : "";
+  const imageUrl = typeof input.imageUrl === "string" ? input.imageUrl.trim() : "";
+  const fieldErrors: Record<string, string> = {};
+
+  if (title.length < 2 || title.length > 80) fieldErrors.title = "Use a product title between 2 and 80 characters.";
+  if (subtitle.length > 120) fieldErrors.subtitle = "Use 120 characters or fewer.";
+  if (description.length > 1200) fieldErrors.description = "Use 1200 characters or fewer.";
+  if (category.length < 2 || category.length > 40) fieldErrors.category = "Use a category between 2 and 40 characters.";
+  if (!Number.isSafeInteger(input.priceCents) || input.priceCents <= 0 || input.priceCents > 100000000) {
+    fieldErrors.priceCents = "Enter a price above zero.";
+  }
+  if (!Number.isSafeInteger(input.costCents) || input.costCents < 0 || input.costCents > 100000000) {
+    fieldErrors.costCents = "Enter a valid unit cost (zero is allowed).";
+  }
+  if (!Number.isSafeInteger(input.inventory) || input.inventory < 0 || input.inventory > 1000000) {
+    fieldErrors.inventory = "Enter stock from 0 to 1,000,000.";
+  }
+  if (imageUrl) {
+    try {
+      if (imageUrl.length > 2048 || new URL(imageUrl).protocol !== "https:") throw new Error("unsafe");
+    } catch {
+      fieldErrors.imageUrl = "Use an https:// image URL or leave it blank.";
+    }
+  }
+  if (Object.keys(fieldErrors).length) return { ok: false, error: "Check the highlighted product fields.", fieldErrors };
+
+  const base = `${store.slug}-${slugify(title)}`.slice(0, 90);
+  let slug = base;
+  for (let suffix = 2; db().prepare("SELECT 1 FROM products WHERE slug = ?").get(slug); suffix += 1) {
+    slug = `${base.slice(0, 80)}-${suffix}`;
+  }
+
+  try {
+    const created = db().transaction(() => {
+      const product = db().prepare(
+        `INSERT INTO products
+          (slug, title, subtitle, description, category, tags, price_cents, compare_at_cents, cost_cents,
+           supplier_id, supplier_sku, inventory, status, rating, reviews_count, hero_image, images, features, owner_store_id)
+         VALUES (?, ?, ?, ?, ?, '[]', ?, NULL, ?, NULL, '', ?, 'active', 0, 0, ?, ?, '[]', ?)`
+      ).run(
+        slug, title, subtitle, description, category, input.priceCents, input.costCents, input.inventory,
+        imageUrl, imageUrl ? JSON.stringify([imageUrl]) : "[]", store.id
+      );
+      const productId = Number(product.lastInsertRowid);
+      const listing = db().prepare(
+        "INSERT INTO store_listings (store_id, product_id, price_cents) VALUES (?, ?, ?)"
+      ).run(store.id, productId, input.priceCents);
+      return { id: productId, listingId: Number(listing.lastInsertRowid) };
+    })();
+    return { ok: true, value: created };
+  } catch (error) {
+    console.error("Merchant merch creation failed", { storeId: store.id, error });
+    return { ok: false, error: "We couldn't create that merch item. Please try again." };
+  }
+}
+
 
 /** Adding a listing is selling, so an unpaid licence blocks it at the source. */
 export function addMerchantListing(merchant: Merchant, input: { productId: number; priceCents: number }): Result<{ id: number }> {

@@ -4,6 +4,7 @@ import {
   ApiError,
   addMerchantListing,
   clearMerchantToken,
+  createMerchantProduct,
   getMerchantDashboard,
   getMerchantToken,
   merchantLogin,
@@ -13,7 +14,7 @@ import {
   updateMerchantListing,
 } from "../lib/api";
 import { formatDate, money } from "../lib/format";
-import type { MerchantDashboard, MerchantListing } from "../lib/types";
+import type { MerchantDashboard, MerchantListing, MerchantProductInput } from "../lib/types";
 import { Skeleton } from "../components/ui";
 
 /**
@@ -142,9 +143,9 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [flash, setFlash] = useState("");
-  /** `?setup=new` is the clean-slate door the first-store wizard opens. It starts on the shelf. */
+  /** `?setup=new` opens the merch channel first for a new creator shop. */
   const cleanSlate = useSearchParams().get("setup") === "new";
-  const [view, setView] = useState<WorkshopView>(cleanSlate ? "shelf" : "today");
+  const [view, setView] = useState<WorkshopView>(cleanSlate ? "merch" : "today");
   const adding = useRef(new Set<number>());
 
   const load = useCallback(
@@ -215,6 +216,24 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
     }
   }
 
+  async function createMerch(input: MerchantProductInput): Promise<boolean> {
+    if (busy) return false;
+    setBusy("merch-create");
+    setNotice("");
+    setFlash("");
+    try {
+      await createMerchantProduct(token, input);
+      await load(true);
+      setFlash(`${input.title} has been added to your Merch section.`);
+      return true;
+    } catch (error) {
+      setNotice(error instanceof ApiError ? error.message : "We couldn't create that merch item. Please try again.");
+      return false;
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function saveListing(listing: MerchantListing, patch: { priceCents?: number; visible?: boolean }) {
     if (busy) return;
     setBusy(`listing-${listing.id}`);
@@ -265,6 +284,8 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
   const maxDaily = Math.max(...analytics.daily.map((day) => day.revenueCents), 1);
 
   const paid = licence.status === "paid";
+  const merchListings = listings.filter((listing) => listing.channel === "merch");
+  const dropshipListings = listings.filter((listing) => listing.channel === "dropshipping");
   const shareHref = `${BASE_PATH}/?store=${encodeURIComponent(store.slug)}`;
 
   const nextAction = unpaid
@@ -281,12 +302,13 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
     : listings.length === 0
       ? {
           eyebrow: "Step one",
-          title: "Add your first piece from the catalogue",
-          body: "One tap adds a catalogue piece with the price already filled in. Change the price whenever you like.",
+          title: "Build your two product channels",
+          body: "Add your own branded items in Merch, or connect suppliers and curate products in Dropshipping.",
           action: (
-            <button type="button" className="btn btn-solid btn-lg" onClick={() => setView("shelf")}>
-              Add your first piece
-            </button>
+            <div className="next-action-choices">
+              <button type="button" className="btn btn-solid btn-lg" onClick={() => setView("merch")}>Add merch</button>
+              <button type="button" className="btn btn-outline btn-lg" onClick={() => setView("dropshipping")}>Set up dropshipping</button>
+            </div>
           ),
         }
       : {
@@ -329,13 +351,23 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
             </button>
             <button
               type="button"
-              className={`rail-btn${view === "shelf" ? " is-active" : ""}`}
-              aria-current={view === "shelf" ? "true" : undefined}
-              onClick={() => setView("shelf")}
+              className={`rail-btn${view === "merch" ? " is-active" : ""}`}
+              aria-current={view === "merch" ? "true" : undefined}
+              onClick={() => setView("merch")}
             >
               <IconShelf />
-              <span>Shelf</span>
-              {listings.length > 0 ? <span className="rail-btn-count">{listings.length}</span> : null}
+              <span>Merch</span>
+              {merchListings.length > 0 ? <span className="rail-btn-count">{merchListings.length}</span> : null}
+            </button>
+            <button
+              type="button"
+              className={`rail-btn${view === "dropshipping" ? " is-active" : ""}`}
+              aria-current={view === "dropshipping" ? "true" : undefined}
+              onClick={() => setView("dropshipping")}
+            >
+              <IconDropship />
+              <span>Dropshipping</span>
+              {dropshipListings.length > 0 ? <span className="rail-btn-count">{dropshipListings.length}</span> : null}
             </button>
             <Link to="/merchant/settings" className="rail-btn">
               <IconSettings />
@@ -408,7 +440,8 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
                   value={money(analytics.last30RevenueCents)}
                   hint={`${analytics.last30Orders} orders`}
                 />
-                <Stat label="On your shelf" value={String(listings.length)} hint={plural(listings.length, "product", "products")} />
+                <Stat label="Merch" value={String(merchListings.length)} hint={plural(merchListings.length, "own product", "own products")} />
+                <Stat label="Dropship" value={String(dropshipListings.length)} hint={plural(dropshipListings.length, "supplier product", "supplier products")} />
               </div>
 
               <div className="view-stack">
@@ -475,22 +508,19 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
                 )}
               </section>
             </div>
-          ) : (
+          ) : view === "merch" ? (
             <section className="merchant-card merchant-shelf">
               <div className="merchant-card-head">
                 <div>
-                  <h2 className="merchant-card-title">Your shelf</h2>
-                  <p className="merchant-card-note">
-                    {cleanSlate && !listings.length
-                      ? "Clean slate. Pick a few pieces — the price is filled in, one tap each."
-                      : "Catalogue pieces you sell, at the price you chose."}
-                  </p>
+                  <p className="eyebrow">Your brand</p>
+                  <h2 className="merchant-card-title">Merch</h2>
+                  <p className="merchant-card-note">Products that belong to your shop: your designs, your price and stock you manage.</p>
                 </div>
               </div>
 
-              {listings.length ? (
+              {merchListings.length ? (
                 <ul className="shelf-list">
-                  {listings.map((listing) => (
+                  {merchListings.map((listing) => (
                     <ListingRow
                       key={listing.id}
                       listing={listing}
@@ -500,22 +530,72 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
                   ))}
                 </ul>
               ) : (
-                <p className="merchant-empty">
-                  {unpaid
-                    ? "Pay the licence, then choose what to sell."
-                    : "Nothing on the shelf yet. Pick anything from the catalogue below — one tap puts it on."}
-                </p>
+                <p className="merchant-empty">Your merch collection is empty. Add your first branded product below.</p>
               )}
 
               {paid ? (
-                <AddListing
-                  items={catalogue.filter((item) => !item.listing)}
-                  busyId={busy.startsWith("add-") ? Number(busy.slice(4)) : null}
-                  onAdd={addListing}
-                />
+                <MerchProductForm busy={busy === "merch-create"} onCreate={createMerch} />
+              ) : (
+                <p className="merchant-empty">Pay the shop licence before you publish merch.</p>
+              )}
+
+              {paid ? (
+                <div className="merchant-merch-catalogue">
+                  <h3 className="shelf-add-title">In-house catalogue pieces</h3>
+                  <p className="merchant-card-note">Optional products already in the Elberto catalogue. Your own merch stays separate.</p>
+                  <AddListing
+                    items={catalogue.filter((item) => item.channel === "merch" && !item.listing)}
+                    busyId={busy.startsWith("add-") ? Number(busy.slice(4)) : null}
+                    onAdd={addListing}
+                  />
+                </div>
               ) : null}
             </section>
-          )}
+          ) : view === "dropshipping" ? (
+            <div className="view-stack">
+              <section className="merchant-card merchant-shelf">
+                <div className="merchant-card-head">
+                  <div>
+                    <p className="eyebrow">Supplier catalogue</p>
+                    <h2 className="merchant-card-title">Dropshipping</h2>
+                    <p className="merchant-card-note">Add supplier-backed products, set your retail price and manage which listings customers can see.</p>
+                  </div>
+                </div>
+                {dropshipListings.length ? (
+                  <ul className="shelf-list">
+                    {dropshipListings.map((listing) => (
+                      <ListingRow
+                        key={listing.id}
+                        listing={listing}
+                        busy={busy === `listing-${listing.id}`}
+                        onSave={(patch) => saveListing(listing, patch)}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="merchant-empty">No dropship products yet. Choose a supplier-backed product from the catalogue below.</p>
+                )}
+                {paid ? (
+                  <AddListing
+                    items={catalogue.filter((item) => item.channel === "dropshipping" && !item.listing)}
+                    busyId={busy.startsWith("add-") ? Number(busy.slice(4)) : null}
+                    onAdd={addListing}
+                  />
+                ) : (
+                  <p className="merchant-empty">Pay the shop licence before adding products.</p>
+                )}
+              </section>
+              <section className="merchant-card dropship-setup-card">
+                <p className="eyebrow">Next step</p>
+                <h2 className="merchant-card-title">Connect your suppliers</h2>
+                <p className="merchant-card-note">Add your supplier API credentials securely, then review fulfilment and stock-sync settings. Secrets are stored in your account and never shown again in full.</p>
+                <div className="dropship-setup-actions">
+                  <Link to="/merchant/settings?tab=credentials" className="btn btn-solid btn-sm">Supplier credentials</Link>
+                  <Link to="/merchant/settings?tab=shipping" className="btn btn-outline btn-sm">Fulfilment & stock sync</Link>
+                </div>
+              </section>
+            </div>
+          ) : null}
         </section>
 
         <aside className="workshop-panel" aria-label="Shop settings">
@@ -577,7 +657,7 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
   );
 }
 
-type WorkshopView = "today" | "orders" | "shelf";
+type WorkshopView = "today" | "orders" | "merch" | "dropshipping";
 
 function IconCrown() {
   return (
@@ -604,6 +684,16 @@ function IconOrders() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M6 3h12v18l-2.4-1.6L13.2 21 12 19.8 10.8 21l-2.4-1.6L6 21z" />
       <path d="M9 8h6M9 12h6" />
+    </svg>
+  );
+}
+
+function IconDropship() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z" />
+      <circle cx="7" cy="19" r="1.5" /><circle cx="18" cy="19" r="1.5" />
+      <path d="M5 10h5M5 13h3" />
     </svg>
   );
 }
@@ -678,7 +768,7 @@ function ListingRow({
       <div className="shelf-title">
         <span>{listing.title}</span>
         <span className="merchant-list-sub">
-          Catalogue {money(listing.masterPriceCents)} · {listing.visible ? "live" : "hidden"}
+          {listing.channel === "dropshipping" ? `Dropship · ${listing.supplierName ?? "supplier"}` : "Your merch · in-house"} · base {money(listing.masterPriceCents)} · {listing.visible ? "live" : "hidden"}
         </span>
       </div>
       <form className="shelf-price" onSubmit={submit}>
@@ -725,7 +815,7 @@ function AddListing({
   busyId,
   onAdd,
 }: {
-  items: { id: number; title: string; category: string; masterPriceCents: number }[];
+  items: { id: number; title: string; category: string; masterPriceCents: number; supplierName: string | null }[];
   busyId: number | null;
   onAdd: (productId: number, priceCents: number, title: string) => Promise<boolean>;
 }) {
@@ -792,7 +882,7 @@ function AddListing({
             <div className="shelf-pick-copy">
               <span className="shelf-pick-title">{item.title}</span>
               <span className="merchant-list-sub">
-                {item.category} · catalogue {money(item.masterPriceCents)}
+                {item.category} · {item.supplierName ?? "In-house"} · source {money(item.masterPriceCents)}
               </span>
             </div>
             <div className="shelf-pick-price">
@@ -832,5 +922,119 @@ function AddListing({
         </p>
       ) : null}
     </div>
+  );
+}
+
+
+/** Create original creator merch and publish it only to this shop's Merch channel. */
+function MerchProductForm({
+  busy,
+  onCreate,
+}: {
+  busy: boolean;
+  onCreate: (input: MerchantProductInput) => Promise<boolean>;
+}) {
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("Merch");
+  const [price, setPrice] = useState("");
+  const [cost, setCost] = useState("0");
+  const [inventory, setInventory] = useState("0");
+  const [imageUrl, setImageUrl] = useState("");
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    const priceCents = Math.round(Number(price) * 100);
+    const costCents = Math.round(Number(cost || "0") * 100);
+    const stock = Number(inventory);
+    if (!title.trim()) { setError("Give your merch item a name."); return; }
+    if (!Number.isSafeInteger(priceCents) || priceCents <= 0) { setError("Enter a retail price above zero."); return; }
+    if (!Number.isSafeInteger(costCents) || costCents < 0) { setError("Enter a valid unit cost."); return; }
+    if (!Number.isSafeInteger(stock) || stock < 0) { setError("Enter whole-number stock, starting at zero."); return; }
+    if (imageUrl.trim()) {
+      try {
+        if (new URL(imageUrl.trim()).protocol !== "https:") throw new Error("unsafe");
+      } catch {
+        setError("Use a full https:// image URL, or leave it blank.");
+        return;
+      }
+    }
+    const ok = await onCreate({
+      title: title.trim(),
+      subtitle: subtitle.trim(),
+      description: description.trim(),
+      category: category.trim() || "Merch",
+      priceCents,
+      costCents,
+      inventory: stock,
+      imageUrl: imageUrl.trim(),
+    });
+    if (ok) {
+      setTitle("");
+      setSubtitle("");
+      setDescription("");
+      setCategory("Merch");
+      setPrice("");
+      setCost("0");
+      setInventory("0");
+      setImageUrl("");
+    }
+  }
+
+  return (
+    <form className="merchant-merch-form" onSubmit={submit}>
+      <div className="merchant-merch-form-head">
+        <div>
+          <h3 className="shelf-add-title">Create your merch</h3>
+          <p className="merchant-card-note">Add a shirt, hoodie, poster, sticker or any original item for your audience.</p>
+        </div>
+        <span className="merchant-channel-chip">YOUR BRAND</span>
+      </div>
+      <div className="merchant-merch-fields">
+        <div className="field">
+          <label className="field-label" htmlFor="merch-title">Product name</label>
+          <input id="merch-title" className="input" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} placeholder="e.g. Creator logo hoodie" required />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-subtitle">Short description</label>
+          <input id="merch-subtitle" className="input" value={subtitle} onChange={(event) => setSubtitle(event.target.value)} maxLength={120} placeholder="A short line customers see first" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-category">Category</label>
+          <input id="merch-category" className="input" value={category} onChange={(event) => setCategory(event.target.value)} maxLength={40} placeholder="Merch" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-image">Product image URL</label>
+          <input id="merch-image" className="input" type="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://…" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-price">Your selling price</label>
+          <input id="merch-price" className="input" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="24.99" required />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-cost">Unit cost (optional)</label>
+          <input id="merch-cost" className="input" inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0.00" />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="merch-stock">Stock quantity</label>
+          <input id="merch-stock" className="input" type="number" min="0" step="1" value={inventory} onChange={(event) => setInventory(event.target.value)} />
+          <p className="field-hint">Enter how many units you actually have available. Zero means sold out.</p>
+        </div>
+        <div className="field merchant-merch-description">
+          <label className="field-label" htmlFor="merch-description">Product details</label>
+          <textarea id="merch-description" className="input textarea" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1200} placeholder="Describe the item, materials, sizing or what makes it special." />
+        </div>
+      </div>
+      {error ? <p className="field-error" role="alert">{error}</p> : null}
+      <div className="merchant-merch-form-actions">
+        <p className="merchant-card-note">This goes only into your Merch section, not the supplier catalogue.</p>
+        <button type="submit" className="btn btn-solid" disabled={busy}>
+          {busy ? "Creating…" : "Create and publish merch"}
+        </button>
+      </div>
+    </form>
   );
 }

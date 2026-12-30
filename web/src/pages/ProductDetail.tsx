@@ -123,10 +123,10 @@ function ProductView({
           items={[
             { label: "Home", to: "/" },
             shopSlug
-              ? { label: shopName || shopSlug, to: `/${shopSlug}` }
+              ? { label: shopName || shopSlug, to: `/${shopSlug}?channel=${product.channel}` }
               : { label: "Shops", to: "/shops" },
             shopSlug
-              ? { label: product.category, to: `/${shopSlug}?category=${encodeURIComponent(product.category)}` }
+              ? { label: product.category, to: `/${shopSlug}?channel=${product.channel}&category=${encodeURIComponent(product.category)}` }
               : { label: product.category },
             { label: product.title },
           ]}
