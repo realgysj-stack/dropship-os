@@ -40,6 +40,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         reviews: product.reviews,
         inventory: product.inventory,
         category: product.category,
+        channel: product.supplierId == null ? "merch" : "dropshipping",
         badge: badgeFor(product.tags),
         description: product.description,
         features: product.features,
