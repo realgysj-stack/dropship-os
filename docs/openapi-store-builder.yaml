@@ -1,0 +1,427 @@
+openapi: 3.1.0
+info:
+  title: Elberto Shops store builder
+  version: "1.0.0"
+  description: >-
+    Read a shop's page, replace it, and read the public shop data a page is built from.
+    A page is one validated document: a theme and an ordered list of sections. Merchant
+    operations need a bearer token; public reads need none.
+servers:
+  - url: https://dropship-os.onrender.com
+    description: Hosted API
+security:
+  - bearerAuth: []
+tags:
+  - name: builder
+    description: What a page can be made of.
+  - name: page
+    description: The merchant's own storefront page.
+  - name: public
+    description: Public shop data, no token needed.
+paths:
+  /api/builder/elements:
+    get:
+      operationId: listElements
+      summary: List the elements a page can be built from
+      description: >-
+        Every element type with the props it accepts and the defaults the server fills in.
+        Read this before building a page so you use real types and prop names.
+      tags: [builder]
+      security: []
+      responses:
+        "200":
+          description: The element catalogue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [layoutVersion, maxSections, elements]
+                properties:
+                  layoutVersion:
+                    type: integer
+                  maxSections:
+                    type: integer
+                    maximum: 24
+                  elements:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Element"
+  /api/merchants/layout:
+    get:
+      operationId: getPage
+      summary: Get the signed-in shop's page
+      description: The page the merchant edits in the studio, exactly as stored. An empty section list means the page has not been built yet.
+      tags: [page]
+      responses:
+        "200":
+          description: The stored page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [layout]
+                properties:
+                  layout:
+                    $ref: "#/components/schemas/Layout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: replacePage
+      summary: Replace the page
+      description: >-
+        The sections array becomes the page exactly as sent, in order. Every prop is
+        validated; nothing is written if any of it is invalid, and the invalid fields are
+        named in fieldErrors.
+      tags: [page]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Layout"
+      responses:
+        "200":
+          description: The saved page, re-validated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [layout]
+                properties:
+                  layout:
+                    $ref: "#/components/schemas/Layout"
+        "400":
+          description: The document was refused. fieldErrors names each invalid field.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: resetPage
+      summary: Clear the page
+      description: Remove the shop's saved page so it is empty again. The page goes back to having no sections at all.
+      tags: [page]
+      responses:
+        "200":
+          description: The page after the reset.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  layout:
+                    $ref: "#/components/schemas/Layout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/stores:
+    get:
+      operationId: listShops
+      summary: List the public shops
+      description: Every live shop, ordered by name, with how many products it sells.
+      tags: [public]
+      security: []
+      responses:
+        "200":
+          description: The shop directory.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stores]
+                properties:
+                  stores:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShopSummary"
+  /api/stores/{address}:
+    get:
+      operationId: getShop
+      summary: Get one shop's public identity
+      description: Branding and address for a shop, by slug or store code. Never owner data.
+      tags: [public]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Address"
+      responses:
+        "200":
+          description: The shop.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [store]
+                properties:
+                  store:
+                    $ref: "#/components/schemas/Shop"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/stores/{address}/layout:
+    get:
+      operationId: getPublishedPage
+      summary: Get the page a live shop is serving
+      description: The same document the storefront renders, by slug or store code. Useful for checking what customers see.
+      tags: [public]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Address"
+      responses:
+        "200":
+          description: The published page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [layout]
+                properties:
+                  layout:
+                    $ref: "#/components/schemas/Layout"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/products:
+    get:
+      operationId: listProducts
+      summary: List the products a shop sells
+      description: The catalogue for one shop. Naming no shop is a 404, so always send store.
+      tags: [public]
+      security: []
+      parameters:
+        - name: store
+          in: query
+          required: true
+          description: Shop slug or store code.
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: Search text, up to 100 characters.
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [featured, price-asc, price-desc, rating, newest]
+            default: featured
+      responses:
+        "200":
+          description: The catalogue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [products, categories, total]
+                properties:
+                  products:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Product"
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        count:
+                          type: integer
+                  total:
+                    type: integer
+                  store:
+                    type: object
+                    properties:
+                      slug:
+                        type: string
+                      name:
+                        type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The merchant token from a sign-in. Required only for the page operations.
+  parameters:
+    Address:
+      name: address
+      in: path
+      required: true
+      description: Shop slug, for example ignaciovega-store, or its store code.
+      schema:
+        type: string
+  responses:
+    Unauthorized:
+      description: No valid merchant session.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: No such shop, or it is not open.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: A message written for the shop owner, safe to show as is.
+        fieldErrors:
+          type: object
+          additionalProperties:
+            type: string
+    Element:
+      type: object
+      required: [type, label, defaults, props]
+      properties:
+        type:
+          type: string
+          description: The value to use as a section's type.
+        label:
+          type: string
+          description: Human name, for example Hero.
+        defaults:
+          type: object
+          additionalProperties: true
+          description: Every prop with the value the server fills in when a section is created.
+        props:
+          type: array
+          description: The props this element accepts.
+          items:
+            type: object
+            required: [key, kind, required]
+            properties:
+              key:
+                type: string
+              kind:
+                type: string
+                enum: [text, paragraph, color, int, bool, enum, url, list]
+              required:
+                type: boolean
+    Layout:
+      type: object
+      required: [version, theme, sections]
+      properties:
+        version:
+          type: integer
+          description: Document version. Send the version you read.
+        theme:
+          $ref: "#/components/schemas/Theme"
+        sections:
+          type: array
+          maxItems: 24
+          description: The page, top to bottom. An empty array is a valid, empty page.
+          items:
+            $ref: "#/components/schemas/Section"
+    Theme:
+      type: object
+      required: [accent, mode, font, radius, density]
+      properties:
+        accent:
+          type: string
+          description: Hex colour like #e11d2a, or an empty string to use the shop's own colour.
+        mode:
+          type: string
+          enum: [light, dark]
+        font:
+          type: string
+          enum: [sans, serif, mono]
+        radius:
+          type: string
+          enum: [sharp, soft, round]
+        density:
+          type: string
+          enum: [compact, comfortable]
+    Section:
+      type: object
+      required: [id, type, visible, props]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,31}$"
+          description: Lowercase letters, digits and hyphens, unique within the page.
+        type:
+          type: string
+          description: An element type from listElements.
+        visible:
+          type: boolean
+        props:
+          type: object
+          additionalProperties: true
+          description: Prop values by name. Omitted props keep the element's default. Plain text only, never HTML.
+    ShopSummary:
+      type: object
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        tagline:
+          type: string
+        themeColor:
+          type: string
+        currency:
+          type: string
+        code:
+          type: string
+        itemCount:
+          type: integer
+    Shop:
+      type: object
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        tagline:
+          type: string
+        description:
+          type: string
+        themeColor:
+          type: string
+        currency:
+          type: string
+        code:
+          type: string
+    Product:
+      type: object
+      properties:
+        id:
+          type: integer
+        slug:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+        hero:
+          type: string
+        priceCents:
+          type: integer
+        compareAtCents:
+          type: integer
+          nullable: true
+        rating:
+          type: number
+        reviews:
+          type: integer
+        inventory:
+          type: integer
+        category:
+          type: string
+        badge:
+          type: string
+          nullable: true

@@ -1,6 +1,6 @@
 # Prompt: build a ChatGPT plugin that runs an Elberto shop
 
-Paste everything between the rules below into ChatGPT's plugin/GPT builder, or into a fresh chat with the builder. Replace the two placeholders first: the API base URL and how the plugin gets a merchant token.
+Paste everything below into ChatGPT's plugin/GPT builder, or into a fresh chat with the builder. The OpenAPI 3.1 schema these actions need is already written and lives next to this file: [openapi-store-builder.yaml](openapi-store-builder.yaml). Import that file rather than asking for a schema to be invented — a REST URL on its own is not an action, the schema is what makes it one.
 
 ---
 
@@ -11,9 +11,18 @@ You are building a ChatGPT plugin (an actions-enabled GPT) for Elberto Shops. Th
 ## What you are building
 
 - One GPT with conversational actions.
-- One OpenAPI 3.1 schema describing the operations below.
-- One system prompt for that GPT, also written by you.
+- The actions imported from `openapi-store-builder.yaml`, which is in this folder and describes every operation below.
+- One system prompt for that GPT, written by you.
 - No database of your own. The Elberto API is the only source of truth.
+
+## How the actions get connected
+
+Two separate jobs, and neither one is optional:
+
+1. The action definition. Import `openapi-store-builder.yaml` as the GPT's action schema and set the server URL to the API base. That turns the REST endpoints into callable actions; nothing about the API alone does it.
+2. The credential. The merchant operations use bearer auth. Configure the action's authentication so the plugin sends `Authorization: Bearer <merchant token>` from the plugin's own auth settings, never from the conversation. Public reads (`listElements`, `listShops`, `getShop`, `getPublishedPage`, `listProducts`) work with no token.
+
+If you would rather connect an agent over MCP than over actions, this repository also ships one in `mcp/`. It exposes the same page operations as tools and speaks stdio, so it needs a reachable host or a local bridge before ChatGPT can connect to it. Treat that as a separate deployment, not something the plugin builder can create.
 
 ## API
 
@@ -73,9 +82,10 @@ Rules the server enforces, which the plugin must respect rather than discover by
 
 ## Deliverables from you
 
-1. The OpenAPI 3.1 schema for the eight operations, with `servers[0].url` set to the API base, a `bearerAuth` security scheme, and request/response examples taken from this brief.
-2. The GPT's system prompt, written for the behaviour above and no longer than 800 words.
+1. The GPT's system prompt, written for the behaviour above and no longer than 800 words.
+2. The imported action schema, with the server URL set to the API base and bearer authentication configured as described above.
 3. A short test plan: build a page for a shop with no page yet, edit one section of an existing page, and clear a page — with the expected result of each call.
+4. An honest note on what still needs doing outside the builder: the credential setup, and the fact that a page is only live once the merchant's shop is open.
 
 ## Constraints
 
