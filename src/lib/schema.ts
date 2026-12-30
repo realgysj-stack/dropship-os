@@ -313,4 +313,54 @@ CREATE TABLE IF NOT EXISTS store_licences (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Per-store commercial policy a merchant edits from their workshop: shipping, handling and
+-- dropship automation. One row per store; a store with no row uses the platform defaults.
+CREATE TABLE IF NOT EXISTS store_settings (
+  store_id INTEGER PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
+  flat_rate_cents INTEGER NOT NULL DEFAULT 695,
+  free_shipping_threshold_cents INTEGER NOT NULL DEFAULT 7500,
+  processing_days INTEGER NOT NULL DEFAULT 2,
+  ships_from_country TEXT NOT NULL DEFAULT 'US',
+  auto_fulfil INTEGER NOT NULL DEFAULT 0,
+  auto_sync_stock INTEGER NOT NULL DEFAULT 0,
+  support_email TEXT NOT NULL DEFAULT '',
+  return_window_days INTEGER NOT NULL DEFAULT 30,
+  updated_at TEXT
+);
+
+-- Merchant-authored discount codes. They live beside the platform-wide discounts table
+-- rather than in it: a code belongs to exactly one shop and must never leak to another.
+CREATE TABLE IF NOT EXISTS store_discounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'percent',
+  value INTEGER NOT NULL,
+  min_subtotal_cents INTEGER NOT NULL DEFAULT 0,
+  max_uses INTEGER,
+  uses INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  expires_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(store_id, code)
+);
+CREATE INDEX IF NOT EXISTS idx_store_discounts_store ON store_discounts(store_id, active);
+
+-- Supplier API secrets. Only ciphertext is stored; the plaintext never touches this table.
+-- last4 is the only fragment of the secret that may ever leave the server.
+CREATE TABLE IF NOT EXISTS store_credentials (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  label TEXT NOT NULL,
+  secret_ciphertext TEXT NOT NULL,
+  secret_iv TEXT NOT NULL,
+  secret_tag TEXT NOT NULL,
+  last4 TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(store_id, provider, label)
+);
+CREATE INDEX IF NOT EXISTS idx_store_credentials_store ON store_credentials(store_id);
 `;

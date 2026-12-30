@@ -18,6 +18,10 @@ services:
         value: dropship_os
       - key: STOREFRONT_ORIGIN
         sync: false
+      # Encrypts merchant supplier credentials at rest. Render generates it; the app derives a
+      # 32-byte AES key from the value and refuses to store credentials if it is missing.
+      - key: ELBERTO_CREDENTIAL_KEY
+        generateValue: true
 
   - type: cron
     name: elberto-intent-trainer

@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import type { Product, Store } from "./types";
 import { db } from "./db";
-import { getOrderByNumber, getProductBySlug } from "./queries";
+import { getOrderByNumber, getProductBySlug, orderBelongsToStore } from "./queries";
 import { resolveStore, listStoreProducts, getStoreProductBySlug, getMasterStore } from "./stores";
 import { MAX_LINE_QTY, buildCart, cartScopeForToken, type ApiCart } from "./api";
 import { extractKeywords, rankProducts } from "./assistant";
@@ -846,25 +846,6 @@ function getPolicies(args: Record<string, unknown>): ToolResult {
 }
 
 /* --------------------------------- orders --------------------------------- */
-
-/**
- * An order is only readable from the store that recorded it, so a shopper in store B cannot read
- * store A's order with its number and email. Rows with no store predate store ownership; the
- * migration backfills them to the master store, so they belong to the master store here too.
- */
-function orderBelongsToStore(orderId: number, storeId: number): boolean {
-  try {
-    const row = db().prepare("SELECT store_id FROM orders WHERE id = ?").get(orderId) as
-      | { store_id: number | null }
-      | undefined;
-    if (!row) return false;
-    if (row.store_id == null) return storeId === getMasterStore().id;
-    return Number(row.store_id) === storeId;
-  } catch {
-    // An unreadable ownership row must never widen access.
-    return false;
-  }
-}
 
 async function lookupOrder(args: Record<string, unknown>, storeId: number): Promise<ToolResult> {
   const number = String(args.number).trim().toUpperCase();

@@ -118,3 +118,44 @@ describe("tax rounding", () => {
     }
   });
 });
+
+describe("per-store shipping", () => {
+  let storeId = 0;
+  let bareStoreId = 0;
+
+  beforeEach(() => {
+    const insert = db()
+      .prepare("INSERT INTO stores (slug, name, is_master) VALUES (?, ?, 0)");
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    storeId = Number(insert.run(`pricing-store-flat-${suffix}`, "Pricing Flat").lastInsertRowid);
+    bareStoreId = Number(insert.run(`pricing-store-bare-${suffix}`, "Pricing Bare").lastInsertRowid);
+    db()
+      .prepare(
+        "INSERT INTO store_settings (store_id, flat_rate_cents, free_shipping_threshold_cents) VALUES (?, 300, 5000)",
+      )
+      .run(storeId);
+  });
+
+  it("charges the store's own flat rate below its threshold", () => {
+    expect(quote(4000, storeId).shipping).toBe(300);
+    expect(quote(4000, storeId).freeShippingThreshold).toBe(5000);
+  });
+
+  it("frees shipping at the store's own threshold", () => {
+    expect(quote(5000, storeId).shipping).toBe(0);
+  });
+
+  it("still charges nothing on an empty basket", () => {
+    expect(quote(0, storeId).shipping).toBe(0);
+  });
+
+  it("prices the total with the store's shipping policy", () => {
+    // 4000 + 300 shipping + 8% tax on 4000.
+    expect(totalsFor(4000, evaluateDiscount(null, 4000), storeId)).toMatchObject({ shipping: 300, tax: 320, total: 4620 });
+  });
+
+  it("falls back to the platform policy for a store with no settings row", () => {
+    expect(quote(5000, bareStoreId).shipping).toBe(695);
+    expect(quote(7500, bareStoreId).shipping).toBe(0);
+  });
+});

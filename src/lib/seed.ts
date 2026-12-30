@@ -386,7 +386,13 @@ function seedInner(db: Database) {
   const isProduction = process.env.NODE_ENV === "production";
   const adminPassword = envPassword || (isProduction ? randomToken(18) : "ChangeMe123!");
   if (isProduction && !envPassword) {
-    console.warn("ADMIN_PASSWORD was not set. Generated a one-off owner password for", adminEmail, ":", adminPassword);
+    // Never log the generated credential: process logs are readable by anyone with log access.
+    // The owner account still exists and is unusable until an operator sets ADMIN_PASSWORD.
+    console.warn(
+      "ADMIN_PASSWORD was not set. Created the owner account with a generated password that is not logged;",
+      "set ADMIN_PASSWORD before the first boot to sign in as",
+      adminEmail,
+    );
   }
   db.prepare("INSERT OR IGNORE INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'owner')").run(
     adminEmail,

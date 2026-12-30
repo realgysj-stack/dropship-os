@@ -19,6 +19,7 @@ import { NotFoundPage } from "./pages/NotFound";
 import { SellPage } from "./pages/Sell";
 import { WelcomePage } from "./pages/Welcome";
 import { MerchantPage } from "./pages/Merchant";
+import { MerchantSettingsPage } from "./pages/MerchantSettings";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -70,6 +71,7 @@ function useDocumentTitle() {
     else if (pathname === "/sell") title = `Open a shop — ${brand}`;
     else if (pathname === "/sell/welcome") title = `Welcome — ${brand}`;
     else if (pathname === "/merchant") title = `Merchant workshop — ${brand}`;
+    else if (pathname === "/merchant/settings") title = `Shop settings — ${brand}`;
     else if (pathname.startsWith("/s/")) title = `Finding that shop — ${brand}`;
     // Shop and product pages set their own title from the shop's name once it loads.
     document.title = title;
@@ -86,6 +88,7 @@ function Routes() {
   if (pathname === "/sell") return <SellPage />;
   if (pathname === "/sell/welcome") return <WelcomePage />;
   if (pathname === "/merchant") return <MerchantPage />;
+  if (pathname === "/merchant/settings") return <MerchantSettingsPage />;
 
   if (pathname === "/cart") return <CartPage />;
   if (pathname === "/checkout") return <CheckoutPage />;

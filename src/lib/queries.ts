@@ -20,7 +20,8 @@ function parseJson<T>(value: unknown, fallback: T): T {
     const parsed = JSON.parse(value);
     return (parsed ?? fallback) as T;
   } catch (error) {
-    console.error("Stored JSON could not be parsed", { sample: value.slice(0, 120), error });
+    // The raw value can hold a customer's name, street or postcode; log only its shape.
+    console.error("Stored JSON could not be parsed", { length: value.length, error });
     return fallback;
   }
 }
@@ -226,6 +227,27 @@ export function getOrderByNumber(number: string, email?: string): OrderDetail | 
   const row = db().prepare(sql).get(...params) as Row | undefined;
   if (!row) return null;
   return hydrateOrder(row);
+}
+
+/**
+ * Whether an order belongs to a store. Rows with no store predate store ownership; the
+ * migration backfills them to the master store, so they count as the master store's here.
+ * Any unreadable ownership row answers false: a lookup failure must never widen access.
+ */
+export function orderBelongsToStore(orderId: number, storeId: number): boolean {
+  try {
+    const row = db().prepare("SELECT store_id FROM orders WHERE id = ?").get(orderId) as
+      | { store_id: number | null }
+      | undefined;
+    if (!row) return false;
+    if (row.store_id == null) {
+      const master = db().prepare("SELECT id FROM stores WHERE is_master = 1").get() as { id?: number } | undefined;
+      return master?.id != null && Number(master.id) === storeId;
+    }
+    return Number(row.store_id) === storeId;
+  } catch {
+    return false;
+  }
 }
 
 export function getOrderById(id: number): OrderDetail | null {

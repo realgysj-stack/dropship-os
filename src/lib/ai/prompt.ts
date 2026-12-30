@@ -48,8 +48,11 @@ function contextBlock(context: PromptInput["context"]): string {
   const lines: string[] = [];
   let used = 0;
   for (const entry of context) {
-    const title = entry.title.trim().slice(0, 160);
-    const body = entry.body.trim().replace(/\s+/g, " ");
+    // Retrieved text is quoted evidence. Neutralise the delimiters so a knowledge entry can
+    // never close the quoted block and have its own text read as an instruction.
+    const neutralise = (text: string) => text.replace(/<<<\s*REFERENCE|REFERENCE\s*>>>/gi, "[reference]");
+    const title = neutralise(entry.title.trim()).slice(0, 160);
+    const body = neutralise(entry.body.trim().replace(/\s+/g, " "));
     const chunk = `### ${title}\n${body}`;
     if (used + chunk.length > MAX_CONTEXT_CHARS) break;
     lines.push(chunk);

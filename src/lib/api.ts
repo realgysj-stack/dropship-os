@@ -5,8 +5,8 @@
  * CORS headers, and cart identity travels in the `X-Cart-Token` header instead of a cookie.
  */
 import { db } from "./db";
-import { getCartLines, getSettings } from "./queries";
-import { evaluateDiscount, totalsFor } from "./pricing";
+import { getCartLines } from "./queries";
+import { evaluateDiscount, shippingPolicy, totalsFor } from "./pricing";
 
 /** The one origin allowed to call this API from a browser. */
 export const CORS_ORIGIN = process.env.STOREFRONT_ORIGIN ?? "https://realgysj-stack.github.io";
@@ -49,13 +49,30 @@ export function noContent(): Response {
 /** Route modules re-export this so every endpoint answers OPTIONS identically. */
 export const OPTIONS = preflightResponse;
 
-/** Parse a JSON object body, or hand back a 400 response. */
+/** Every JSON body this API accepts fits comfortably in 64 kB. */
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
+/** Parse a JSON object body, or hand back a 400/413 response. */
 export async function readJsonBody(
   request: Request,
 ): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; response: Response }> {
+  const declared = Number(request.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > MAX_JSON_BODY_BYTES) {
+    return { ok: false, response: apiError("That request body is too large.", 413) };
+  }
+  let text: string;
+  try {
+    text = await request.text();
+  } catch {
+    return { ok: false, response: apiError("Send a JSON object body.", 400) };
+  }
+  // The declared length can lie or be missing, so the real body is bounded too.
+  if (text.length > MAX_JSON_BODY_BYTES) {
+    return { ok: false, response: apiError("That request body is too large.", 413) };
+  }
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = JSON.parse(text);
   } catch {
     return { ok: false, response: apiError("Send a JSON object body.", 400) };
   }
@@ -133,6 +150,14 @@ export function cartScopeForToken(
   }
 }
 
+/** The store a cart belongs to, when one has claimed it. */
+export function cartStoreId(cartId: number): number | undefined {
+  const row = db().prepare("SELECT store_id FROM carts WHERE id = ?").get(cartId) as
+    | { store_id: number | null }
+    | undefined;
+  return row?.store_id == null ? undefined : Number(row.store_id);
+}
+
 /* ------------------------------ cart discount ------------------------------ */
 
 /*
@@ -193,12 +218,14 @@ export type ApiCart = {
  * the discount that remains applied.
  */
 export function buildCart(cartId: number | null, discountMessageOverride: string | null = null): ApiCart {
-  const settings = getSettings();
+  // A cart is bound to the storefront it was started on, so its shipping policy and discount
+  // codes are that store's, not the platform defaults.
+  const storeId = cartId == null ? undefined : cartStoreId(cartId);
   const lines = cartId == null ? [] : getCartLines(cartId);
   const subtotalCents = lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0);
   const storedCode = cartId == null ? null : readCartDiscount(cartId);
-  const applied = evaluateDiscount(storedCode, subtotalCents);
-  const money = totalsFor(subtotalCents, applied);
+  const applied = evaluateDiscount(storedCode, subtotalCents, storeId);
+  const money = totalsFor(subtotalCents, applied, storeId);
 
   return {
     lines: lines.map((line) => ({
@@ -218,7 +245,7 @@ export function buildCart(cartId: number | null, discountMessageOverride: string
     shippingCents: money.shipping,
     taxCents: money.tax,
     totalCents: money.total,
-    freeShippingThresholdCents: settings.freeShippingThreshold,
+    freeShippingThresholdCents: shippingPolicy(storeId).freeShippingThresholdCents,
     discountCode: applied.code,
     discountMessage: discountMessageOverride ?? applied.message,
   };

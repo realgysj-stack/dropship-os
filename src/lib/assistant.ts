@@ -5,6 +5,7 @@ import {
   getOrderByNumber,
   getProductBySlug,
   getSettings,
+  orderBelongsToStore,
 } from "./queries";
 import { getStoreCategories, listStoreProducts, resolveStore } from "./stores";
 import { buildCart, cartScopeForToken } from "./api";
@@ -1822,7 +1823,9 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       );
     }
     const order = getOrderByNumber(number, email);
-    if (!order) {
+    // A wrong email, a missing order and another store's order stay indistinguishable here too:
+    // the tool path enforces this, and the deterministic reply must not leak what it refuses.
+    if (!order || !orderBelongsToStore(order.id, store.id)) {
       return empty(
         `I couldn't match ${number} with that email. Check the order number on your confirmation email and use the same address you checked out with — or track it from the Track order page.`,
         suggestionsFor("Track an order", "Returns policy", "Shipping times"),

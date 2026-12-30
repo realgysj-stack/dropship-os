@@ -1,4 +1,4 @@
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, getStaffUser } from "@/lib/auth";
 import { ASSISTANT_ROLES, getPublicAiConfig, updateAssistantConfig, type AssistantRole } from "@/lib/ai/config";
 import { PROVIDERS } from "@/lib/ai/catalog";
 
@@ -10,7 +10,10 @@ export const dynamic = "force-dynamic";
  */
 async function guard(): Promise<Response | null> {
   const user = await getSessionUser();
-  return user ? null : Response.json({ error: "Sign in to manage assistant models." }, { status: 401 });
+  if (!user) return Response.json({ error: "Sign in to manage assistant models." }, { status: 401 });
+  // Authentication is not authorisation: only staff roles may read or change assistant settings.
+  const staff = await getStaffUser();
+  return staff ? null : Response.json({ error: "Staff access only." }, { status: 403 });
 }
 
 function isRole(value: unknown): value is AssistantRole {

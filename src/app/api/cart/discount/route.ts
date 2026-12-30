@@ -47,7 +47,8 @@ export async function POST(request: Request) {
     }
 
     const subtotalCents = buildCart(cartId).subtotalCents;
-    const result = evaluateDiscount(code, subtotalCents);
+    // The code must belong to the shop whose cart this is, so the store is passed explicitly.
+    const result = evaluateDiscount(code, subtotalCents, store.id);
 
     if (result.message || !result.code) {
       // Keep a working code when the shopper mistypes a new one; explain the rejection on the cart.

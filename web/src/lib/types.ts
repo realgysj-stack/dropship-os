@@ -254,3 +254,91 @@ export type MerchantSignupResult = {
 };
 
 export type MerchantSessionResult = { token: string; store: MerchantStore };
+
+/* --------------------------------------------------------- merchant settings */
+
+/** The shop's public face, as the settings page edits it (`GET /api/merchants/settings`). */
+export type SettingsStore = {
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  themeColor: string;
+  currency: string;
+  code: string;
+};
+
+/** Shipping, handling and dropship automation for one shop. */
+export type StorePolicy = {
+  flatRateCents: number;
+  freeShippingThresholdCents: number;
+  processingDays: number;
+  shipsFromCountry: string;
+  autoFulfil: boolean;
+  autoSyncStock: boolean;
+  supportEmail: string;
+  returnWindowDays: number;
+};
+
+export type MerchantSettings = { store: SettingsStore; settings: StorePolicy };
+
+/** The flat body `PATCH /api/merchants/settings` accepts: any subset of these fields. */
+export type MerchantSettingsPatch = Partial<{
+  name: string;
+  tagline: string;
+  description: string;
+  themeColor: string;
+  currency: string;
+  flatRateCents: number;
+  freeShippingThresholdCents: number;
+  processingDays: number;
+  shipsFromCountry: string;
+  autoFulfil: boolean;
+  autoSyncStock: boolean;
+  supportEmail: string;
+  returnWindowDays: number;
+}>;
+
+/** One of the shop's own discount codes. `value` is a percentage or cents, per `type`. */
+export type MerchantDiscount = {
+  id: number;
+  code: string;
+  type: string;
+  value: number;
+  minSubtotalCents: number;
+  maxUses: number | null;
+  uses: number;
+  active: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+};
+
+export type MerchantDiscountInput = {
+  code: string;
+  type: string;
+  value: number;
+  minSubtotalCents: number;
+  maxUses: number | null;
+  expiresAt: string | null;
+};
+
+export type MerchantDiscountPatch = Partial<{
+  active: boolean;
+  expiresAt: string | null;
+  maxUses: number | null;
+  value: number;
+}>;
+
+/** A stored supplier secret, masked: the plaintext is write-only and never returned. */
+export type MerchantCredential = {
+  id: number;
+  provider: string;
+  label: string;
+  last4: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type MerchantCredentialsPayload = { credentials: MerchantCredential[]; configured: boolean };
+
+export type MerchantCredentialInput = { provider: string; label: string; secret: string };

@@ -5,11 +5,18 @@ import type {
   CartResponse,
   CheckoutSuccess,
   ErrorPayload,
-  OrderResponse,
+  MerchantCredentialInput,
+  MerchantCredentialsPayload,
   MerchantDashboard,
+  MerchantDiscount,
+  MerchantDiscountInput,
+  MerchantDiscountPatch,
   MerchantLicence,
   MerchantSessionResult,
+  MerchantSettings,
+  MerchantSettingsPatch,
   MerchantSignupResult,
+  OrderResponse,
   Policy,
   ProductDetail,
   ProductListResponse,
@@ -425,4 +432,105 @@ export function resolveAddress(ref: string, itemCode?: string, signal?: AbortSig
   const base = `/api/resolve/${encodeURIComponent(ref)}`;
   const path = itemCode ? `${base}/${encodeURIComponent(itemCode)}` : base;
   return request<ResolvedAddress>(path, { skipStoreHeader: true, signal });
+}
+
+/* ------------------------------------------------- merchant settings area */
+
+/**
+ * The shop's settings, discounts and supplier credentials. Every call is scoped by the
+ * bearer token alone — no store id travels in a body or path — so the store header is
+ * deliberately left off these requests.
+ */
+export function getMerchantSettings(token: string, signal?: AbortSignal): Promise<MerchantSettings> {
+  return request<MerchantSettings>("/api/merchants/settings", {
+    authToken: token,
+    signal,
+    skipStoreHeader: true,
+  });
+}
+
+export function updateMerchantSettings(
+  token: string,
+  patch: MerchantSettingsPatch,
+): Promise<MerchantSettings> {
+  return request<MerchantSettings>("/api/merchants/settings", {
+    method: "PATCH",
+    body: patch,
+    authToken: token,
+    skipStoreHeader: true,
+  });
+}
+
+export async function listMerchantDiscounts(token: string, signal?: AbortSignal): Promise<MerchantDiscount[]> {
+  const data = await request<{ discounts: MerchantDiscount[] }>("/api/merchants/discounts", {
+    authToken: token,
+    signal,
+    skipStoreHeader: true,
+  });
+  return Array.isArray(data.discounts) ? data.discounts : [];
+}
+
+export function createMerchantDiscount(token: string, input: MerchantDiscountInput): Promise<unknown> {
+  return request<unknown>("/api/merchants/discounts", {
+    method: "POST",
+    body: input,
+    authToken: token,
+    skipStoreHeader: true,
+  });
+}
+
+export function updateMerchantDiscount(
+  token: string,
+  id: number,
+  patch: MerchantDiscountPatch,
+): Promise<unknown> {
+  return request<unknown>(`/api/merchants/discounts/${encodeURIComponent(String(id))}`, {
+    method: "PATCH",
+    body: patch,
+    authToken: token,
+    skipStoreHeader: true,
+  });
+}
+
+export function deleteMerchantDiscount(token: string, id: number): Promise<void> {
+  return request<void>(`/api/merchants/discounts/${encodeURIComponent(String(id))}`, {
+    method: "DELETE",
+    authToken: token,
+    skipStoreHeader: true,
+  });
+}
+
+export async function getMerchantCredentials(
+  token: string,
+  signal?: AbortSignal,
+): Promise<MerchantCredentialsPayload> {
+  const data = await request<MerchantCredentialsPayload>("/api/merchants/credentials", {
+    authToken: token,
+    signal,
+    skipStoreHeader: true,
+  });
+  return {
+    credentials: Array.isArray(data.credentials) ? data.credentials : [],
+    configured: data.configured === true,
+  };
+}
+
+export function createMerchantCredential(
+  token: string,
+  input: MerchantCredentialInput,
+): Promise<unknown> {
+  return request<unknown>("/api/merchants/credentials", {
+    method: "POST",
+    body: input,
+    authToken: token,
+    skipStoreHeader: true,
+  });
+}
+
+export function deleteMerchantCredential(token: string, id: number): Promise<void> {
+  return request<void>(`/api/merchants/credentials/${encodeURIComponent(String(id))}`, {
+    method: "DELETE",
+    authToken: token,
+    skipStoreHeader: true,
+  });
 }

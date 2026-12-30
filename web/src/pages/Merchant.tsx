@@ -337,6 +337,10 @@ function Workshop({ token, onSignedOut }: { token: string; onSignedOut: (message
               <span>Shelf</span>
               {listings.length > 0 ? <span className="rail-btn-count">{listings.length}</span> : null}
             </button>
+            <Link to="/merchant/settings" className="rail-btn">
+              <IconSettings />
+              <span>Settings</span>
+            </Link>
           </nav>
           <div className="rail-foot">
             <button type="button" className="rail-btn" onClick={signOut}>
@@ -603,6 +607,15 @@ function IconShelf() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M4 8.5L12 4l8 4.5v7L12 20l-8-4.5z" />
       <path d="M4 8.5L12 13l8-4.5M12 13v7" />
+    </svg>
+  );
+}
+
+function IconSettings() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="3.1" />
+      <path d="M12 4.2v2M12 17.8v2M4.2 12h2M17.8 12h2M6.5 6.5l1.4 1.4M16.1 16.1l1.4 1.4M17.5 6.5l-1.4 1.4M7.9 16.1l-1.4 1.4" />
     </svg>
   );
 }

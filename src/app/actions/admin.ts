@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { db, transaction } from "@/lib/db";
 import { login, logout, requireUser } from "@/lib/auth";
+import { callerFromHeaders } from "@/lib/request";
 import { getSettings, setSettings } from "@/lib/queries";
 import { slugify } from "@/lib/format";
 
@@ -19,7 +21,7 @@ function event(type: string, message: string, meta: Record<string, unknown> = {}
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
-  const result = await login(email, password);
+  const result = await login(email, password, callerFromHeaders(await headers()));
   if (!result.ok) return { error: result.error ?? "Sign in failed." };
   redirect("/admin");
 }

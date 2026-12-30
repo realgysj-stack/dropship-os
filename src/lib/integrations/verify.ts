@@ -1,4 +1,5 @@
 import type { IntegrationDefinition, IntegrationTestResult } from "./types";
+import { isPublicHttpsUrl } from "../net-guard";
 
 /**
  * Live connection checks.
@@ -98,7 +99,16 @@ export async function verifyIntegration(
           return { ok: false, message: "Add the URL before testing.", badFields: [def.test.urlField], checkedAt };
         }
         url = raw.trim();
-        if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+        if (!/^[a-z]+:\/\//i.test(url)) url = `https://${url}`;
+        // The server makes this request, so only a public HTTPS endpoint is acceptable.
+        if (!isPublicHttpsUrl(url)) {
+          return {
+            ok: false,
+            message: "Use a public https:// URL. Local and private addresses cannot be tested.",
+            badFields: [def.test.urlField],
+            checkedAt,
+          };
+        }
         break;
       }
       case "bearer": {

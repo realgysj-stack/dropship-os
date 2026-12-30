@@ -1,4 +1,4 @@
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, getStaffUser } from "@/lib/auth";
 import { resolveAssistantModel, type AssistantRole } from "@/lib/ai/config";
 import { chatComplete } from "@/lib/ai/client";
 
@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request): Promise<Response> {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "Sign in to test assistant models." }, { status: 401 });
+  // Authentication is not authorisation: only staff roles may run model checks.
+  if (!(await getStaffUser())) return Response.json({ error: "Staff access only." }, { status: 403 });
 
   let body: unknown;
   try {

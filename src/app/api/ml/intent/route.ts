@@ -44,7 +44,8 @@ export async function POST(request: Request): Promise<Response> {
   if (!config) {
     const status = describeMongoConfig();
     return apiError(
-      status.configured ? "MongoDB is unavailable." : `No trained model is available: ${status.problem}`,
+      // Never surface the configuration reason: it can name hosts and credentials.
+      status.configured ? "MongoDB is unavailable." : "No trained model is available.",
       503,
     );
   }

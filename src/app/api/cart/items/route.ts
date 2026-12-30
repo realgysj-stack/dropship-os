@@ -26,18 +26,26 @@ export async function POST(request: Request) {
 
   const fieldErrors: Record<string, string> = {};
 
-  const productId = Number(body.productId);
+  // Only a real number or a digit string names a row: Number() would turn true, [5] or "5px"
+  // into an id the caller never meant.
+  const asPositiveInt = (value: unknown): number => {
+    if (typeof value === "number") return Number.isInteger(value) && value > 0 ? value : NaN;
+    if (typeof value === "string" && /^\d{1,15}$/.test(value.trim())) return Number(value.trim());
+    return NaN;
+  };
+
+  const productId = asPositiveInt(body.productId);
   if (!Number.isInteger(productId) || productId <= 0) fieldErrors.productId = "Choose a product.";
 
   const rawVariantId = body.variantId;
   let variantId: number | null = null;
   if (rawVariantId !== undefined && rawVariantId !== null && rawVariantId !== "") {
-    const candidate = Number(rawVariantId);
+    const candidate = asPositiveInt(rawVariantId);
     if (!Number.isInteger(candidate) || candidate <= 0) fieldErrors.variantId = "Choose a valid variant.";
     else variantId = candidate;
   }
 
-  const rawQty = body.qty === undefined || body.qty === null ? 1 : Number(body.qty);
+  const rawQty = body.qty === undefined || body.qty === null ? 1 : asPositiveInt(body.qty);
   if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > MAX_LINE_QTY) {
     fieldErrors.qty = `Choose a quantity between 1 and ${MAX_LINE_QTY}.`;
   }

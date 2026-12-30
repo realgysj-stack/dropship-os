@@ -49,11 +49,19 @@ export async function POST(request: Request) {
   const notes = get("notes").slice(0, 500);
 
   const fieldErrors: Record<string, string> = {};
+  // Lengths are checked as well as shapes: an oversized field would otherwise be stored and
+  // echoed back on every order view.
   if (fullName.length < 2) fieldErrors.name = "Enter your full name.";
+  else if (fullName.length > 120) fieldErrors.name = "Use 120 characters or fewer.";
   if (!EMAIL_RE.test(email)) fieldErrors.email = "Enter a valid email address.";
+  else if (email.length > 254) fieldErrors.email = "Use 254 characters or fewer.";
   if (line1.length < 3) fieldErrors.line1 = "Enter your street address.";
+  else if (line1.length > 200) fieldErrors.line1 = "Use 200 characters or fewer.";
   if (city.length < 2) fieldErrors.city = "Enter your city.";
+  else if (city.length > 100) fieldErrors.city = "Use 100 characters or fewer.";
+  if (region.length > 100) fieldErrors.region = "Use 100 characters or fewer.";
   if (postal.length < 3) fieldErrors.postal = "Enter your postal code.";
+  else if (postal.length > 20) fieldErrors.postal = "Use 20 characters or fewer.";
   if (!country || !isSupportedCountry(country)) fieldErrors.country = "Select a country we ship to.";
   if (Object.keys(fieldErrors).length) return apiError("Check the highlighted fields.", 400, fieldErrors);
 
@@ -127,29 +135,35 @@ export async function POST(request: Request) {
           listingFor.set(row.product_id, { id: listing.id, price: listing.price });
         }
 
-        const lines = rows.map((row) => ({
-          id: row.id,
-          productId: row.product_id,
-          variantId: row.variant_id,
-          variantName: row.variant_name ?? "",
-          title: row.product_title,
-          image: row.hero_image,
-          qty: row.qty,
-          // Charge the price the shopper approved on the cart page, not a newer catalogue price.
-          // When that price is missing, fall back to the price of the store that is actually
-          // selling — never the master price on a merchant storefront.
-          unitPrice:
-            Number.isInteger(row.unit_price_cents) && row.unit_price_cents > 0
-              ? row.unit_price_cents
-              : (listingFor.get(row.product_id)?.price ?? row.price_cents) + (row.price_delta_cents ?? 0),
-          cost: row.cost_cents,
-          supplierId: row.supplier_id,
-          inventory:
-            row.variant_inventory == null
-              ? row.product_inventory
-              : Math.min(row.product_inventory, row.variant_inventory),
-          active: row.status === "active",
-        }));
+        const lines = rows.map((row) => {
+          // The store that sells the item owns its price. A cart created elsewhere can carry the
+          // master catalogue price, so on a merchant storefront the listing price is authoritative:
+          // trusting the stored line price would let that cart underpay this merchant.
+          const listing = listingFor.get(row.product_id) ?? null;
+          const storePrice =
+            (listing ? listing.price : row.price_cents) + (row.price_delta_cents ?? 0);
+          return {
+            id: row.id,
+            productId: row.product_id,
+            variantId: row.variant_id,
+            variantName: row.variant_name ?? "",
+            title: row.product_title,
+            image: row.hero_image,
+            qty: row.qty,
+            // The master store has no listing, so its cart price is the approved price unless missing.
+            unitPrice:
+              listing == null && Number.isInteger(row.unit_price_cents) && row.unit_price_cents > 0
+                ? row.unit_price_cents
+                : storePrice,
+            cost: row.cost_cents,
+            supplierId: row.supplier_id,
+            inventory:
+              row.variant_inventory == null
+                ? row.product_inventory
+                : Math.min(row.product_inventory, row.variant_inventory),
+            active: row.status === "active",
+          };
+        });
 
         for (const line of lines) {
           if (!Number.isInteger(line.qty) || line.qty <= 0) {
@@ -162,10 +176,12 @@ export async function POST(request: Request) {
         }
 
         const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0);
-        const applied = evaluateDiscount(discountCode, subtotal);
+        // Re-validate against the shop that is actually selling: a code from another
+        // storefront is unknown here and is refused rather than silently ignored.
+        const applied = evaluateDiscount(discountCode, subtotal, store.id);
         // A code that expired or ran out between cart and checkout must not silently raise the price.
         if (discountCode && applied.message) throw new OrderError(applied.message);
-        const money = totalsFor(subtotal, applied);
+        const money = totalsFor(subtotal, applied, store.id);
 
         const maxRow = database.prepare("SELECT MAX(CAST(SUBSTR(number, 4) AS INTEGER)) AS n FROM orders").get() as {
           n: number | null;
@@ -252,12 +268,21 @@ export async function POST(request: Request) {
 
         if (applied.code) {
           // Guarded increment: a code that hit max_uses between the cart read and here must
-          // not be redeemed past its cap by two concurrent checkouts.
-          const redeemed = database
-            .prepare(
-              "UPDATE discounts SET uses = uses + 1 WHERE UPPER(code) = UPPER(?) AND (max_uses IS NULL OR uses < max_uses)",
-            )
-            .run(applied.code);
+          // not be redeemed past its cap by two concurrent checkouts. A merchant's own code is
+          // redeemed in `store_discounts`, scoped to this store; a platform code stays global.
+          const redeemed =
+            applied.source === "store"
+              ? database
+                  .prepare(
+                    `UPDATE store_discounts SET uses = uses + 1
+                     WHERE store_id = ? AND UPPER(code) = UPPER(?) AND (max_uses IS NULL OR uses < max_uses)`,
+                  )
+                  .run(store.id, applied.code)
+              : database
+                  .prepare(
+                    "UPDATE discounts SET uses = uses + 1 WHERE UPPER(code) = UPPER(?) AND (max_uses IS NULL OR uses < max_uses)",
+                  )
+                  .run(applied.code);
           if (redeemed.changes !== 1) throw new OrderError("That discount code has just run out.");
         }
 

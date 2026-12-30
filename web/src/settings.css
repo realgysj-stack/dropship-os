@@ -1,0 +1,893 @@
+/* ===========================================================================
+   Merchant settings — store profile, discounts, shipping, credentials.
+   Loaded once from main.tsx after styles.css and workshop.css. Every rule is
+   scoped to the settings page or to the workshop rail link that opens it, and
+   it borrows the existing tokens rather than inventing a second palette.
+   =========================================================================== */
+
+/* ------------------------------------------------------------ page shell ---- */
+
+.settings-page {
+  padding-block: clamp(24px, 4vw, 46px);
+}
+
+.settings-shell {
+  max-width: 1040px;
+}
+
+.settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-bottom: 20px;
+}
+
+.settings-head-copy {
+  min-width: 0;
+}
+
+.settings-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.settings-title {
+  margin: 6px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.settings-sub {
+  margin: 8px 0 0;
+  max-width: 62ch;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.settings-locked {
+  max-width: 620px;
+}
+
+.settings-locked .settings-sub {
+  margin-bottom: 20px;
+}
+
+/* ----------------------------------------------------------------- tabs ---- */
+
+.set-tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.set-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.set-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 8px 14px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.set-tab:hover {
+  color: var(--text);
+  border-bottom-color: var(--border-strong);
+}
+
+.set-tab:focus {
+  outline: none;
+}
+
+.set-tab:focus-visible {
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.set-tab[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--crimson);
+}
+
+/* ----------------------------------------------------------------- cards ---- */
+
+.set-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.set-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.set-card-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.set-card-note {
+  margin: 6px 0 0;
+  max-width: 64ch;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.set-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+/* Always reserves its line so a save status never nudges what sits below it. */
+.set-status {
+  min-height: 1.25rem;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.set-status.is-error {
+  color: var(--crimson-text);
+}
+
+.set-status.is-saved {
+  color: var(--success);
+}
+
+.set-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.set-card.set-skeleton {
+  gap: 10px;
+}
+
+/* Brighter than the shared .field-error, which is tuned for lighter panels. */
+.settings-page .field-error {
+  color: var(--crimson-text);
+}
+
+/* ------------------------------------------------------- money + colour ---- */
+
+.set-money {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--field);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.set-money:hover {
+  border-color: var(--text-muted);
+}
+
+.set-money:focus-within {
+  border-color: var(--text);
+  box-shadow: 0 0 0 3px rgba(225, 29, 42, 0.18);
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 2px;
+}
+
+/* The border, fill and focus ring belong to the wrapper, so the symbol and the
+   digits share one frame without a measured gap between them. */
+.set-money .input,
+.set-money .input:hover,
+.set-money .input:focus {
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.set-money .input:focus-visible {
+  outline: none;
+}
+
+.field.has-error .set-money {
+  border-color: var(--crimson);
+  background: var(--crimson-soft);
+}
+
+.field.has-error .set-money .input {
+  border: 0;
+  background: transparent;
+}
+
+.set-money-symbol {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  line-height: 1;
+}
+
+/* A suffix symbol (a percentage) reads after the digits, not before them. */
+.set-money-suffix .set-money-symbol {
+  order: 2;
+}
+
+.set-money-suffix .input {
+  order: 1;
+}
+
+.set-money-sm {
+  min-height: 40px;
+  padding: 0 12px;
+}
+
+.set-money-sm .set-money-symbol {
+  font-size: 0.875rem;
+}
+
+.set-money-sm .input {
+  font-size: 0.9375rem;
+}
+
+.set-color {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-color-swatch {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  cursor: pointer;
+}
+
+.set-color-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.set-color-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+
+.set-color-swatch:focus {
+  outline: none;
+}
+
+.set-color-swatch:focus-visible {
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 2px;
+}
+
+.set-color-hex {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.01em;
+}
+
+/* ------------------------------------------------------------- the list ---- */
+
+.set-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.set-row-main {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.set-row-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-row-meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.set-row-shopper {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.set-row-side {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-row-error {
+  margin: 0;
+}
+
+.set-code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.set-credential-provider {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.set-mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.set-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.set-badge.is-muted {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.set-badge.is-warn {
+  border-color: rgba(216, 169, 74, 0.45);
+  background: rgba(216, 169, 74, 0.12);
+  color: var(--gold);
+}
+
+/* -------------------------------------------------------- delete confirm ---- */
+
+.set-confirm {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--crimson-deep);
+  border-radius: var(--radius-sm);
+  background: var(--crimson-soft);
+}
+
+.set-confirm-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.set-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* --------------------------------------------------------------- switch ---- */
+
+.set-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.set-switch:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+.set-switch:focus {
+  outline: none;
+}
+
+.set-switch:focus-visible {
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 2px;
+}
+
+.set-switch[aria-checked="true"] {
+  color: var(--text);
+}
+
+.set-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.set-switch:disabled:hover {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.set-switch-track {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--field);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.set-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.set-switch[aria-checked="true"] .set-switch-track {
+  border-color: var(--crimson);
+  background: var(--crimson);
+}
+
+.set-switch[aria-checked="true"] .set-switch-thumb {
+  transform: translateX(16px);
+  background: var(--on-accent);
+}
+
+.set-switch-label,
+.set-switch-state {
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+}
+
+/* --------------------------------------------------------- choice cards ---- */
+
+.set-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.set-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.set-choice:hover {
+  border-color: var(--crimson-text);
+  background: var(--surface-3);
+}
+
+.set-choice:focus {
+  outline: none;
+}
+
+.set-choice:focus-visible {
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 3px;
+}
+
+.set-choice.is-active {
+  border-color: var(--crimson);
+  background: var(--crimson-soft);
+}
+
+.set-choice-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.set-choice-note {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------- live previews ---- */
+
+.set-preview,
+.set-example {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.set-preview {
+  border-left: 2px solid var(--crimson);
+}
+
+.set-preview-title,
+.set-example-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.set-preview-line,
+.set-example-line {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.set-example-line {
+  color: var(--text-2);
+}
+
+.set-preview-line strong,
+.set-example-line strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.set-preview-note,
+.set-example-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.set-preview-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-preview-sample .field-label {
+  margin: 0;
+}
+
+.set-preview-sample .set-money {
+  flex: 1 1 8rem;
+  max-width: 12rem;
+}
+
+/* ------------------------------------------------------- the lazy flow ---- */
+
+.set-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: clamp(14px, 2.5vw, 22px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.set-flow-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.15rem, 2.2vw, 1.4rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.set-flow-title:focus {
+  outline: none;
+}
+
+.set-flow-title:focus-visible {
+  outline: 2px solid var(--crimson-text);
+  outline-offset: 4px;
+}
+
+/* The shared back link is a full-width button here; keep it left under the actions. */
+.set-flow .wiz-back {
+  align-self: flex-start;
+  margin-top: 12px;
+}
+
+.set-flow-lede {
+  margin: 0;
+  max-width: 58ch;
+  color: var(--text-2);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.set-flow-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.set-flow-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.set-flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.set-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-code-input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.06em;
+}
+
+/* ------------------------------------------------------------- toggles ---- */
+
+.set-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px 20px;
+  padding: 14px 0;
+}
+
+.set-toggle-row + .set-toggle-row {
+  border-top: 1px solid var(--border);
+}
+
+.set-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.set-toggle-label {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.set-toggle-note {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* -------------------------------------------------------- workshop rail ---- */
+
+a.rail-btn {
+  text-decoration: none;
+}
+
+/* ----------------------------------------------------------- responsive ---- */
+
+@media (max-width: 640px) {
+  .settings-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .set-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .set-toggle-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .set-toggle-row .set-switch {
+    align-self: flex-start;
+  }
+}
+
+@media (max-width: 520px) {
+  .set-tab {
+    padding: 8px 10px;
+    font-size: 0.8125rem;
+  }
+
+  .set-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .set-row-side {
+    justify-content: flex-start;
+  }
+
+  .set-confirm {
+    align-self: stretch;
+  }
+
+  .set-confirm-actions .btn,
+  .set-row-side .btn {
+    flex: 1 1 auto;
+  }
+
+  .set-preview-sample {
+    align-items: stretch;
+  }
+
+  .set-preview-sample .set-money {
+    max-width: none;
+  }
+
+  .set-actions .btn {
+    flex: 1 1 100%;
+  }
+
+  .set-flow-actions .btn {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 380px) {
+  .set-card {
+    padding: 14px;
+  }
+
+  .set-tab {
+    padding: 8px;
+    font-size: 0.75rem;
+  }
+
+  .settings-title {
+    font-size: 1.6rem;
+  }
+
+  .set-badge {
+    white-space: normal;
+  }
+}
+
+/* -------------------------------------------------------------- motion ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  .set-tab,
+  .set-choice,
+  .set-switch,
+  .set-switch-track,
+  .set-switch-thumb {
+    transition: none;
+  }
+}

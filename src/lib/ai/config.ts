@@ -12,6 +12,7 @@
  * key off without deleting it.
  */
 import { db } from "../db";
+import { isPublicHttpsUrl } from "../net-guard";
 import { decryptSecret, encryptSecret } from "../integrations/crypto";
 import { secretCipherKey } from "../integrations/store";
 import { getProvider, PROVIDER_IDS, type Protocol } from "./catalog";
@@ -200,6 +201,10 @@ export function updateAssistantConfig(role: AssistantRole, update: ConfigUpdate)
   const model = update.model === undefined ? (switching ? "" : current.model) : text(update.model, MAX_MODEL_ID);
   const baseUrl =
     update.baseUrl !== undefined ? text(update.baseUrl, 300) : keepBase ? current.baseUrl : "";
+  // A configured gateway is fetched by the server, so it must be a public HTTPS endpoint.
+  if (baseUrl && !isPublicHttpsUrl(baseUrl)) {
+    throw new Error("Use a public https:// base URL. Local and private addresses are not allowed.");
+  }
   const resolved = providerOrDefault(provider, model, baseUrl);
 
   let encryptedKey = current.encryptedKey;

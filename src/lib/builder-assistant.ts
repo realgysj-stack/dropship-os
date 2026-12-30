@@ -119,7 +119,13 @@ export async function answerBuilderQuestion(request: BuilderRequest): Promise<Bu
 
     // A money figure the facts do not contain is the one thing the builder must never say, because
     // the licence amount is configuration. Reject the draft rather than risk a wrong number.
-    if (/\d[\d,]*\.\d{2}|\$\s?\d|\b\d+\s?(?:usd|gbp|eur)\b/i.test(result.text)) {
+    // Catch every way a model writes an amount: decimal, symbol-prefixed, ISO code before or
+    // after the number, and worded currencies ("49 dollars").
+    if (
+      /\d[\d,]*\.\d{2}|[$£€]\s?\d|\b\d+\s?(?:usd|gbp|eur|dollars?|pounds?|euros?)\b|\b(?:usd|gbp|eur)\s?\d|\b(?:dollars?|pounds?|euros?)\b/i.test(
+        result.text,
+      )
+    ) {
       return { reply: local, source: "local" };
     }
     return { reply: result.text, source: "model" };

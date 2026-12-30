@@ -215,3 +215,131 @@ describe("store metadata and catalogue scoping", () => {
     expect((await productsGet(new Request(`http://localhost/api/products?store=${STORE}`))).status).toBe(200);
   });
 });
+
+describe("store-scoped discounts and shipping", () => {
+  let discountPost: (request: Request) => Promise<Response>;
+
+  beforeAll(async () => {
+    discountPost = (await import("@/app/api/cart/discount/route")).POST;
+  });
+
+  function applyDiscount(token: string, code: string, store: string) {
+    return discountPost(
+      new Request("http://localhost/api/cart/discount", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Cart-Token": token, "X-Store-Slug": store },
+        body: JSON.stringify({ code }),
+      }),
+    );
+  }
+
+  function insertStoreDiscount(code: string, type: string, value: number, maxUses: number | null = null) {
+    return Number(
+      db()
+        .prepare(
+          "INSERT INTO store_discounts (store_id, code, type, value, max_uses) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(storeId, code, type, value, maxUses).lastInsertRowid,
+    );
+  }
+
+  it("applies the shop's own code to its cart", async () => {
+    const id = insertStoreDiscount("SHOP10", "percent", 10);
+    try {
+      const token = "cart-store-discount-1";
+      expect((await addItem(token, { productId: listedProductId, qty: 1 }, STORE)).status).toBe(200);
+      const res = await applyDiscount(token, "shop10", STORE);
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expect(body.cart.discountCode).toBe("SHOP10");
+      expect(body.cart.discountCents).toBe(Math.round(listingPrice * 0.1));
+    } finally {
+      db().prepare("DELETE FROM store_discounts WHERE id = ?").run(id);
+    }
+  });
+
+  it("refuses a code that belongs to another shop", async () => {
+    const id = insertStoreDiscount("MINEONLY", "percent", 15);
+    try {
+      const other = stores.listStores().find((s) => !s.isMaster && s.slug !== STORE)!;
+      const token = "cart-cross-discount-1";
+      expect((await addItem(token, { productId: listedProductId, qty: 1 }, other.slug)).status).toBe(200);
+      const res = await applyDiscount(token, "MINEONLY", other.slug);
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      // The cart response explains the refusal and applies no money off.
+      expect(body.cart.discountCents).toBe(0);
+      expect(body.cart.discountCode).toBeNull();
+      expect(body.cart.discountMessage).toBe("That code isn't valid.");
+    } finally {
+      db().prepare("DELETE FROM store_discounts WHERE id = ?").run(id);
+    }
+  });
+
+  it("redeems a store code exactly once at checkout", async () => {
+    const id = insertStoreDiscount("ONCEONLY", "percent", 10, 1);
+    try {
+      const token = "cart-store-discount-checkout-1";
+      expect((await addItem(token, { productId: listedProductId, qty: 2 }, STORE)).status).toBe(200);
+      expect((await applyDiscount(token, "ONCEONLY", STORE)).status).toBe(200);
+
+      const res = await checkout(token, STORE);
+      expect(res.status).toBe(200);
+      const body = await json(res);
+
+      const order = db()
+        .prepare("SELECT discount_cents, discount_code, store_id FROM orders WHERE number = ?")
+        .get(body.order.number) as { discount_cents: number; discount_code: string; store_id: number };
+      expect(order.store_id).toBe(storeId);
+      expect(order.discount_code).toBe("ONCEONLY");
+      expect(order.discount_cents).toBeGreaterThan(0);
+
+      const row = db().prepare("SELECT uses FROM store_discounts WHERE id = ?").get(id) as { uses: number };
+      expect(row.uses).toBe(1);
+
+      // The platform-wide table was not touched by a merchant's code.
+      const global = db().prepare("SELECT COUNT(*) AS n FROM discounts WHERE code = 'ONCEONLY'").get() as { n: number };
+      expect(global.n).toBe(0);
+    } finally {
+      db().prepare("DELETE FROM store_discounts WHERE id = ?").run(id);
+    }
+  });
+
+  it("quotes shipping from the store's own settings", async () => {
+    db()
+      .prepare(
+        "INSERT OR REPLACE INTO store_settings (store_id, flat_rate_cents, free_shipping_threshold_cents) VALUES (?, 250, 100000)",
+      )
+      .run(storeId);
+    try {
+      const token = "cart-store-shipping-1";
+      expect((await addItem(token, { productId: listedProductId, qty: 1 }, STORE)).status).toBe(200);
+      const cart = await json(await cartGet(new Request("http://localhost/api/cart", {
+        headers: { "X-Cart-Token": token, "X-Store-Slug": STORE },
+      })));
+      expect(cart.cart.shippingCents).toBe(250);
+      expect(cart.cart.freeShippingThresholdCents).toBe(100000);
+    } finally {
+      db().prepare("DELETE FROM store_settings WHERE store_id = ?").run(storeId);
+    }
+  });
+
+  it("frees shipping at the store's own threshold", async () => {
+    db()
+      .prepare(
+        "INSERT OR REPLACE INTO store_settings (store_id, flat_rate_cents, free_shipping_threshold_cents) VALUES (?, 250, 1)",
+      )
+      .run(storeId);
+    try {
+      const token = "cart-store-shipping-free-1";
+      expect((await addItem(token, { productId: listedProductId, qty: 1 }, STORE)).status).toBe(200);
+      const cart = await json(await cartGet(new Request("http://localhost/api/cart", {
+        headers: { "X-Cart-Token": token, "X-Store-Slug": STORE },
+      })));
+      expect(cart.cart.shippingCents).toBe(0);
+      expect(cart.cart.freeShippingThresholdCents).toBe(1);
+    } finally {
+      db().prepare("DELETE FROM store_settings WHERE store_id = ?").run(storeId);
+    }
+  });
+});

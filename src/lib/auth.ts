@@ -13,6 +13,38 @@ const attempts = new Map<string, Attempt>();
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
 const MAX_KEYS = 5000;
+// Per-caller ceiling, independent of which account is tried. A single client must not be able to
+// spray one password across many accounts or spend unbounded hashing CPU.
+const CALLER_MAX_ATTEMPTS = 40;
+const callerAttempts = new Map<string, Attempt>();
+
+function callerThrottled(caller: string): boolean {
+  const entry = callerAttempts.get(caller);
+  if (!entry) return false;
+  if (Date.now() - entry.first > WINDOW_MS) {
+    callerAttempts.delete(caller);
+    return false;
+  }
+  return entry.count >= CALLER_MAX_ATTEMPTS;
+}
+
+function recordCallerFailure(caller: string) {
+  if (callerAttempts.size > MAX_KEYS) {
+    const now = Date.now();
+    for (const [candidate, attempt] of callerAttempts) {
+      if (now - attempt.first > WINDOW_MS) {
+        callerAttempts.delete(candidate);
+        break;
+      }
+    }
+  }
+  const entry = callerAttempts.get(caller);
+  if (!entry || Date.now() - entry.first > WINDOW_MS) {
+    callerAttempts.set(caller, { count: 1, first: Date.now() });
+  } else {
+    entry.count += 1;
+  }
+}
 
 // Verified against a throwaway hash when the account does not exist, so login timing
 // cannot be used to discover which emails have accounts.
@@ -29,7 +61,20 @@ function throttled(key: string): boolean {
 }
 
 function recordFailure(key: string) {
-  if (attempts.size > MAX_KEYS) attempts.clear();
+  // Bound memory without ever discarding an active lockout: a flood of junk emails must not be
+  // able to clear the throttle for the account being attacked. Expired and below-threshold
+  // entries are evicted first; if every remaining entry is actively locked out we stop
+  // recording new keys instead of wiping the map.
+  if (attempts.size > MAX_KEYS) {
+    const now = Date.now();
+    for (const [candidate, attempt] of attempts) {
+      if (now - attempt.first > WINDOW_MS || attempt.count < MAX_ATTEMPTS) {
+        attempts.delete(candidate);
+        break;
+      }
+    }
+    if (attempts.size > MAX_KEYS) return;
+  }
   const entry = attempts.get(key);
   if (!entry || Date.now() - entry.first > WINDOW_MS) {
     attempts.set(key, { count: 1, first: Date.now() });
@@ -38,9 +83,15 @@ function recordFailure(key: string) {
   }
 }
 
-export async function login(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
+export async function login(
+  email: string,
+  password: string,
+  caller?: string,
+): Promise<{ ok: boolean; error?: string }> {
   const key = email.trim().toLowerCase();
   if (!key || !password) return { ok: false, error: "Email and password are required." };
+  // Refuse before hashing: a caller that keeps failing costs us nothing further.
+  if (caller && callerThrottled(caller)) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
   if (throttled(key)) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
 
   const row = db().prepare("SELECT id, email, name, role, password_hash FROM users WHERE LOWER(email) = ?").get(key) as
@@ -58,6 +109,7 @@ export async function login(email: string, password: string): Promise<{ ok: bool
 
   if (!passwordOk) {
     recordFailure(key);
+    if (caller) recordCallerFailure(caller);
     return { ok: false, error: "Those credentials don't match an account." };
   }
 
@@ -96,6 +148,12 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 }
 
 const STAFF_ROLES = new Set(["owner", "admin"]);
+
+/** The session user when they hold a staff role, otherwise null. Never redirects. */
+export async function getStaffUser(): Promise<SessionUser | null> {
+  const user = await getSessionUser();
+  return user && STAFF_ROLES.has(user.role) ? user : null;
+}
 
 export async function requireUser(): Promise<SessionUser> {
   const user = await getSessionUser();

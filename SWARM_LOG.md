@@ -597,3 +597,18 @@ reviewed, and three reported gaps need product decisions rather than code: wheth
 fail on backup failure, whether the master address should be reachable at all from the storefront,
 and whether merchant shop themes should be settable (theme_color is still never written, so every
 shop renders the schema default accent).
+
+## Round 2 — merchant settings, dropshipping automation and security hardening
+
+Baseline at `57083f6`: `npx tsc --noEmit` clean, `npx vitest run` 48 files / 735 tests pass,
+`npm run build` and `cd web && npm run build` exit 0, CI and Pages green, Render serving the new
+store API. Queue: `SWARM_QUEUE.md`, 768 cells (8 security dimensions x 26 API routes, 40 lib
+modules and 30 storefront modules).
+
+Scale: previous probe of this tool reached 49 concurrent agents with no refusal, so `LIMIT` is at
+least 49 and unknown above that; this round re-probes upward in doubling batches and records the
+largest accepted count.
+
+Scope of the round: (a) merchants can set up their own discount codes, shipping and
+dropshipping automation, supplier credentials and store profile from the workshop; (b) a security
+sweep of the whole surface, with proven defects fixed.

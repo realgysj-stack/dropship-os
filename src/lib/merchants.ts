@@ -204,6 +204,18 @@ function prune(map: Map<string, Attempt>, windowMs: number = WINDOW_MS) {
   }
 }
 
+const CALLER_MAX_ATTEMPTS = 40;
+
+function callerThrottled(caller: string): boolean {
+  const entry = attempts.get(`caller:${caller}`);
+  if (!entry) return false;
+  if (Date.now() - entry.first > WINDOW_MS) {
+    attempts.delete(`caller:${caller}`);
+    return false;
+  }
+  return entry.count >= CALLER_MAX_ATTEMPTS;
+}
+
 function recordFailure(key: string) {
   if (attempts.size > 5000) prune(attempts);
   const entry = attempts.get(key);
@@ -313,18 +325,29 @@ export function signupRateLimited(caller: string): boolean {
   return false;
 }
 
-export function loginMerchant(email: string, password: string): Result<{ token: string; store: MerchantStore }> {
+export function loginMerchant(
+  email: string,
+  password: string,
+  caller?: string,
+): Result<{ token: string; store: MerchantStore }> {
   const key = email.trim().toLowerCase();
   if (!key || !password) return { ok: false, error: "Email and password are required." };
-  if (throttled(`merchant:${key}`)) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
+  // Per-caller ceiling: one client must not be able to spray a password across many shops or
+  // spend unbounded hashing CPU. Refused before any hashing work happens.
+  if (caller && callerThrottled(caller)) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
+  const lockedOut = throttled(`merchant:${key}`);
 
   const row = db()
     .prepare("SELECT id, password_hash, store_id FROM merchant_accounts WHERE email = ?")
     .get(key) as Row | undefined;
 
+  // Always verify, and always let the right password through: a third party hammering wrong
+  // passwords must never be able to deny the owner their own sign-in.
   const valid = verifyPassword(password, row ? s(row.password_hash) : DUMMY_HASH) && !!row;
   if (!row || !valid) {
+    if (lockedOut) return { ok: false, error: "Too many attempts. Try again in a few minutes." };
     recordFailure(`merchant:${key}`);
+    if (caller) recordFailure(`caller:${caller}`);
     return { ok: false, error: "Those credentials don't match a merchant account." };
   }
 
@@ -355,6 +378,19 @@ function storeNameForVerifiedSignIn(email: string, name?: string, storeName?: st
 }
 
 /** Issue a session for an existing merchant row, or explain why the shop is unusable. */
+/**
+ * Take an existing account over to its proved owner. Whoever created the row could have set a
+ * password, so a verified sign-in rotates that password to a discarded random value and revokes
+ * every existing session: from then on only a proved email can reach the shop. Without this, a
+ * squatter who registered a victim's address first keeps a working password on the victim's shop.
+ */
+function claimAccountForVerifiedOwner(merchantId: number): void {
+  db()
+    .prepare("UPDATE merchant_accounts SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(hashPassword(randomToken(32)), merchantId);
+  db().prepare("DELETE FROM merchant_sessions WHERE merchant_id = ?").run(merchantId);
+}
+
 function openVerifiedSession(merchantId: number, storeId: number): Result<{ token: string; store: MerchantStore }> {
   const store = getStoreById(storeId);
   if (!store) return { ok: false, error: "Your shop is missing. Contact support." };
@@ -387,6 +423,7 @@ export function signInWithVerifiedEmail(input: {
   const existing = db().prepare("SELECT id, store_id FROM merchant_accounts WHERE email = ?").get(email) as Row | undefined;
   if (existing) {
     if (!verifiedAddress) return { ok: false, error: "Verify your email address before signing in to this shop." };
+    claimAccountForVerifiedOwner(n(existing.id));
     return openVerifiedSession(n(existing.id), n(existing.store_id));
   }
 
@@ -405,6 +442,7 @@ export function signInWithVerifiedEmail(input: {
   const raced = db().prepare("SELECT id, store_id FROM merchant_accounts WHERE email = ?").get(email) as Row | undefined;
   if (raced) {
     if (!verifiedAddress) return { ok: false, error: "Verify your email address before signing in to this shop." };
+    claimAccountForVerifiedOwner(n(raced.id));
     return openVerifiedSession(n(raced.id), n(raced.store_id));
   }
   return { ok: false, error: "We couldn't create your shop. Please try again." };

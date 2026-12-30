@@ -1,6 +1,7 @@
 import { apiError, json, noContent, preflightResponse, readJsonBody } from "@/lib/api";
 import { verifyFirebaseIdToken } from "@/lib/firebase/verify";
 import { bearerToken, loginMerchant, logoutMerchant, signInWithVerifiedEmail } from "@/lib/merchants";
+import { callerFromHeaders } from "@/lib/request";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = preflightResponse;
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
     const result = loginMerchant(
       typeof email === "string" ? email : "",
       typeof password === "string" ? password : "",
+      callerFromHeaders(request.headers),
     );
     if (!result.ok) return apiError(result.error, 401);
     return json(result.value);
