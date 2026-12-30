@@ -244,7 +244,12 @@ export function StorefrontRenderer({
     `sf-font-${layout.theme.font}`,
     `sf-radius-${layout.theme.radius}`,
     `sf-density-${layout.theme.density}`,
-  ].join(" ");
+    `sf-width-${layout.theme.contentWidth ?? "standard"}`,
+    `sf-spacing-${layout.theme.sectionSpacing ?? "balanced"}`,
+    `sf-text-${layout.theme.textScale ?? "normal"}`,
+    `sf-contrast-${layout.theme.contrast ?? "standard"}`,
+    layout.theme.reduceMotion ? "sf-reduce-motion" : "",
+  ].filter(Boolean).join(" ");
 
   const common: SectionCommon = { store, products, categories, mode, onNavigate };
   const visible = layout.sections.filter((section) => section.visible);
