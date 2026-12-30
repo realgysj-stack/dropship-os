@@ -24,7 +24,7 @@ function readSort(value: string | null): SortValue {
 
 const EMPTY_CATALOGUE = { products: [], categories: [], total: 0 };
 
-/** A single shop's storefront: the page its owner saved, or the classic sweep if that is unreadable. */
+/** A single shop's storefront: exactly the page its owner saved, and nothing else. */
 export function ShopPage({ slug }: { slug: string }) {
   const searchParams = useSearchParams();
   const navigate = useNavigate();
@@ -64,8 +64,8 @@ export function ShopPage({ slug }: { slug: string }) {
     [slug, shopIsOpen, category, sort, debouncedQuery],
   );
 
-  // The merchant's own page. A shop with no saved layout gets the server's default document,
-  // so a failure here means we fall back to the built-in page below rather than to nothing.
+  // The merchant's own page. A shop that has never saved one has an empty page, so an empty
+  // section list is a real answer and renders as a blank storefront rather than an error.
   const savedLayout = useAsyncData<StoreLayout | null>(
     (signal) => (shopIsOpen ? getStoreLayout(slug, signal) : Promise.resolve(null)),
     [slug, shopIsOpen],

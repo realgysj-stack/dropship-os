@@ -9,6 +9,9 @@
  * There is no HTML in this format. Copy is plain text, links are checked schemes, and the
  * renderer emits every value as a text node, so a merchant cannot inject markup into their
  * own shop or a customer's browser.
+ *
+ * A shop that has never saved a page has no sections at all. There is no starter template:
+ * an empty document is the honest representation of a page nobody has built yet.
  */
 import { db } from "./db";
 
@@ -517,35 +520,24 @@ export function validateLayout(raw: unknown): LayoutValidation {
 
 /* --------------------------------- defaults -------------------------------- */
 
-function makeSection(type: LayoutSectionType, id: string): LayoutSection {
-  const spec = SECTION_SPECS[type];
-  return { id, type, visible: true, props: structuredClone(spec.defaults) };
-}
+/** The theme a page starts on before its owner picks one. Colours follow the store. */
+export const DEFAULT_LAYOUT_THEME: LayoutTheme = {
+  accent: "",
+  mode: "light",
+  font: "sans",
+  radius: "soft",
+  density: "comfortable",
+};
 
 /**
- * The layout every shop starts with: the same shape as the classic storefront, so an existing
- * shop looks like itself until its owner changes something.
+ * The layout a shop has before its owner builds one: empty.
+ *
+ * There is deliberately no starter page. A shop that has never saved a layout has no sections
+ * at all, so nothing a merchant did not choose can ever appear on their storefront or in the
+ * studio, and no template has to be kept in sync between the server and the editor.
  */
 export function defaultLayout(): StoreLayout {
-  return {
-    version: LAYOUT_VERSION,
-    theme: { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable" },
-    sections: [
-      makeSection("hero", "hero"),
-      makeSection("featured", "featured"),
-      makeSection("catalogue", "catalogue"),
-      makeSection("footer", "footer"),
-    ],
-  };
-}
-
-/** A genuinely blank page for "start from scratch": one hero, nothing pre-made. */
-export function blankLayout(): StoreLayout {
-  return {
-    version: LAYOUT_VERSION,
-    theme: { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable" },
-    sections: [makeSection("hero", "hero")],
-  };
+  return { version: LAYOUT_VERSION, theme: { ...DEFAULT_LAYOUT_THEME }, sections: [] };
 }
 
 /* --------------------------------- storage --------------------------------- */
@@ -595,7 +587,7 @@ export function saveStoreLayout(storeId: number, raw: unknown): LayoutSaveResult
   return { ok: true, layout: validation.layout };
 }
 
-/** Remove a store's custom layout so it falls back to the default. */
+/** Remove a store's custom layout so its page is empty again. */
 export function resetStoreLayout(storeId: number): StoreLayout {
   db().prepare("DELETE FROM store_layouts WHERE store_id = ?").run(storeId);
   return defaultLayout();

@@ -3,6 +3,7 @@ import type { SectionDefinition } from "./section-catalogue";
 import { SECTION_DEFS } from "./section-catalogue";
 import type { LayoutEditor } from "./use-layout-editor";
 import { activeDrag, beginDrag, dropSideFor, endDrag, landingIndex, leftTarget, type DropSide } from "./drag";
+import { SectionThumb } from "./SectionThumb";
 
 /**
  * The studio's left rail: the element palette and the page outline.
@@ -134,8 +135,8 @@ export function Palette({ editor }: { editor: LayoutEditor }) {
                       onDragStart={(event) => beginDrag(event, { kind: "new", type: definition.type })}
                       onDragEnd={endDrag}
                     >
-                      <span className="st-el-glyph" aria-hidden="true">
-                        {definition.glyph}
+                      <span className="st-el-preview" aria-hidden="true">
+                        <SectionThumb type={definition.type} />
                       </span>
                       <span className="st-el-label">{definition.label}</span>
                       <span className="st-el-grip" aria-hidden="true">

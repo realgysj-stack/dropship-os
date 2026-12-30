@@ -7,7 +7,6 @@ import { Inspector } from "../components/studio/Inspector";
 import { Palette } from "../components/studio/Palette";
 import { useLayoutEditor } from "../components/studio/use-layout-editor";
 import { SECTION_BY_TYPE } from "../components/studio/section-catalogue";
-import { isUntouchedStarter } from "../components/studio/starter";
 
 /**
  * The storefront studio: the merchant's own page editor.
@@ -134,10 +133,9 @@ function StudioLocked() {
 type SaveState = { status: "idle" | "saving" | "saved" | "error"; message?: string };
 
 function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
-  // A shop that has never saved a page arrives on the starter document. The studio shows it as a
-  // blank canvas instead: the merchant builds their own page rather than inheriting a template.
-  const starter = useMemo(() => isUntouchedStarter(data.layout), [data.layout]);
-  const editor = useLayoutEditor(useMemo(() => (starter ? { ...data.layout, sections: [] } : data.layout), [starter, data.layout]));
+  // The layout is the merchant's own page, exactly as stored. A shop that has never saved one
+  // arrives empty, so the canvas opens blank and nothing pre-made has to be filtered out here.
+  const editor = useLayoutEditor(useMemo(() => data.layout, [data.layout]));
   const [device, setDevice] = useState<DeviceWidth>("desktop");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
   const [showClear, setShowClear] = useState(false);

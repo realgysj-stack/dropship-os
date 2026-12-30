@@ -17,3 +17,6 @@ AGENTS.md
 
 # compiled training job
 dist-train
+
+# compiled MCP server
+mcp/dist

@@ -22,11 +22,11 @@ const hero = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("store layout validation", () => {
-  it("starts every shop on the classic page shape", () => {
+  it("starts every shop on an empty page with no starter template", () => {
     const layout = layoutLib.defaultLayout();
     expect(layout.version).toBe(layoutLib.LAYOUT_VERSION);
-    expect(layout.sections.map((section) => section.type)).toEqual(["hero", "featured", "catalogue", "footer"]);
-    expect(layoutLib.blankLayout().sections.map((section) => section.type)).toEqual(["hero"]);
+    expect(layout.sections).toEqual([]);
+    expect(layout.theme).toEqual(layoutLib.DEFAULT_LAYOUT_THEME);
   });
 
   it("fills omitted optional props from the section defaults", () => {
@@ -141,13 +141,13 @@ describe("store layout storage", () => {
     expect(layoutLib.hasStoreLayout(store.id)).toBe(before);
   });
 
-  it("falls back to the default when the stored row is corrupt", () => {
+  it("falls back to an empty page when the stored row is corrupt", () => {
     const store = stores.getStoreByAddress("STORE-003")!;
     db()
       .prepare(`INSERT INTO store_layouts (store_id, layout) VALUES (?, ?) ON CONFLICT(store_id) DO UPDATE SET layout = excluded.layout`)
       .run(store.id, "{not json");
     const read = layoutLib.readStoreLayout(store.id);
-    expect(read.sections.map((section) => section.type)).toEqual(["hero", "featured", "catalogue", "footer"]);
+    expect(read.sections).toEqual([]);
   });
 
   it("deletes the custom page on reset", () => {

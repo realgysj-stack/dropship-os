@@ -1,8 +1,10 @@
-import { useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import type { Product, PublicStore } from "../../lib/types";
 import { StorefrontRenderer, type SectionEditor } from "../storefront/StorefrontRenderer";
 import type { LayoutEditor } from "./use-layout-editor";
 import { activeDrag, beginDrag, dropSideFor, endDrag, landingIndex, leftTarget, type DropSide } from "./drag";
+import { SECTION_BY_TYPE } from "./section-catalogue";
+import { SectionThumb } from "./SectionThumb";
 
 /**
  * The studio's centre canvas: a live preview of the merchant's page and the surface everything
@@ -36,8 +38,30 @@ export function Canvas({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [over, setOver] = useState<Over | null>(null);
   const [emptyOver, setEmptyOver] = useState(false);
+  // What would land where the pointer is. A type and a screen position, nothing else: the
+  // preview is a moment during a drag, never part of the document.
+  const [placement, setPlacement] = useState<{ type: string; x: number; y: number } | null>(null);
 
   const hasVisibleSections = editor.layout.sections.some((section) => section.visible);
+
+  // A drag can end anywhere — released over the palette, over the inspector, outside the window.
+  // Whatever the surface, the preview and the insertion line belong to a drag that is no longer
+  // happening, so they are cleared from one place rather than from every exit.
+  useEffect(() => {
+    const clear = () => {
+      setPlacement(null);
+      setOver(null);
+      setEmptyOver(false);
+      setDraggingId(null);
+      endDrag();
+    };
+    window.addEventListener("dragend", clear);
+    window.addEventListener("drop", clear);
+    return () => {
+      window.removeEventListener("dragend", clear);
+      window.removeEventListener("drop", clear);
+    };
+  }, []);
 
   const dragStart = (id: string, event: DragEvent<HTMLElement>) => {
     setDraggingId(id);
@@ -48,6 +72,7 @@ export function Canvas({
     setDraggingId(null);
     setOver(null);
     setEmptyOver(false);
+    setPlacement(null);
     endDrag();
   };
 
@@ -58,11 +83,19 @@ export function Canvas({
     if (event.dataTransfer) event.dataTransfer.dropEffect = payload.kind === "new" ? "copy" : "move";
     const side = dropSideFor(event);
     setOver((current) => (current && current.id === id && current.side === side ? current : { id, side }));
+    if (payload.kind === "new") {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const y = side === "before" ? rect.top : rect.bottom;
+      setPlacement({ type: payload.type, x: rect.left + rect.width / 2, y });
+    } else {
+      setPlacement(null);
+    }
   };
 
   const dragLeave = (id: string, event: DragEvent<HTMLElement>) => {
     if (!leftTarget(event)) return;
     setOver((current) => (current && current.id === id ? null : current));
+    setPlacement(null);
   };
 
   const drop = (id: string, event: DragEvent<HTMLElement>) => {
@@ -106,11 +139,16 @@ export function Canvas({
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = payload.kind === "new" ? "copy" : "move";
     setEmptyOver(true);
+    if (payload.kind === "new") {
+      const rect = event.currentTarget.getBoundingClientRect();
+      setPlacement({ type: payload.type, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    }
   };
 
   const onEmptyLeave = (event: DragEvent<HTMLDivElement>) => {
     if (!leftTarget(event)) return;
     setEmptyOver(false);
+    setPlacement(null);
   };
 
   const onEmptyDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -147,17 +185,41 @@ export function Canvas({
               onDragLeave={onEmptyLeave}
               onDrop={onEmptyDrop}
             >
-              <p className="st-canvas-empty-title">
-                <strong>This page is blank</strong>
-              </p>
-              <p className="st-canvas-empty-body">
-                Drag an element from the left and drop it here, or click one to add it. Nothing is pre-made — the
-                page is yours.
-              </p>
+              <p className="st-canvas-empty-title">Drop an element here</p>
             </div>
           )}
         </div>
       </div>
+      {placement ? <PlacementPreview placement={placement} /> : null}
+    </div>
+  );
+}
+
+/**
+ * The card that follows the pointer while an element is dragged onto the page.
+ *
+ * It shows the section's own shape at the exact line it would land on, so the drop is decided
+ * from what will appear rather than from a label, and it never takes pointer events: the drag
+ * has to keep reaching the surface underneath it.
+ */
+function PlacementPreview({ placement }: { placement: { type: string; x: number; y: number } }) {
+  const definition = SECTION_BY_TYPE[placement.type];
+  if (!definition) return null;
+  const width = 208;
+  const x = Math.min(Math.max(placement.x, width / 2 + 12), window.innerWidth - width / 2 - 12);
+  return (
+    <div
+      className="st-placement"
+      aria-hidden="true"
+      style={{ top: placement.y, left: x, width }}
+    >
+      <span className="st-placement-thumb">
+        <SectionThumb type={placement.type} />
+      </span>
+      <span className="st-placement-text">
+        <strong>{definition.label}</strong>
+        <span>Drop to place here</span>
+      </span>
     </div>
   );
 }
