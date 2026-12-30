@@ -134,7 +134,7 @@ function StudioLocked() {
 
 type SaveState = { status: "idle" | "saving" | "saved" | "error"; message?: string };
 
-function makeVegaShopUpgrade(layout: StoreLayout, brandColor: string): StoreLayout {
+function makeVegaShopUpgrade(layout: StoreLayout): StoreLayout {
   const sections = layout.sections.map((section) => ({ ...section, props: { ...section.props } }));
   const usedIds = new Set(sections.map((section) => section.id));
   const makeId = (base: string) => {
@@ -178,7 +178,7 @@ function makeVegaShopUpgrade(layout: StoreLayout, brandColor: string): StoreLayo
 
   return {
     ...layout,
-    theme: { ...layout.theme, accent: layout.theme.accent || brandColor || "#d97732", mode: "dark", backgroundEffect: "creator-glow" },
+    theme: { ...layout.theme, accent: "#ff8125", mode: "dark", backgroundEffect: "ignacio-flame" },
     sections,
   };
 }
@@ -196,7 +196,7 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
 
   const onApplyVegaShopUpgrade = useCallback(async () => {
     if (save.status === "saving") return;
-    const next = makeVegaShopUpgrade(editorRef.current.layout, data.store.themeColor);
+    const next = makeVegaShopUpgrade(editorRef.current.layout);
     editorRef.current.replaceLayout(next);
     setSave({ status: "saving" });
     try {
