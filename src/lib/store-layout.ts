@@ -26,6 +26,7 @@ export type LayoutTheme = {
   /** Empty string means "use the store's saved theme colour". */
   accent: string;
   mode: "light" | "dark";
+  backgroundEffect: "none" | "creator-glow";
   font: "sans" | "serif" | "mono";
   radius: "sharp" | "soft" | "round";
   density: "compact" | "comfortable";
@@ -146,8 +147,9 @@ export const SECTION_SPECS: Record<string, SectionSpec> = {
       subtitle: { kind: "text", max: 140 },
       count: { kind: "int", min: 1, max: 8 },
       columns: { kind: "enum", values: COLUMNS },
+      channel: { kind: "enum", values: ["all", "merch", "dropshipping"] },
     },
-    defaults: { title: "Featured", subtitle: "Hand-picked from the shelf.", count: 4, columns: "4" },
+    defaults: { title: "Featured", subtitle: "Hand-picked from the shelf.", count: 4, columns: "4", channel: "all" },
   },
   catalogue: {
     label: "Full catalogue",
@@ -157,8 +159,9 @@ export const SECTION_SPECS: Record<string, SectionSpec> = {
       showSearch: { kind: "bool" },
       showSort: { kind: "bool" },
       columns: { kind: "enum", values: COLUMNS },
+      channel: { kind: "enum", values: ["all", "merch", "dropshipping"] },
     },
-    defaults: { title: "Shop all", subtitle: "", showSearch: true, showSort: true, columns: "4" },
+    defaults: { title: "Shop all", subtitle: "", showSearch: true, showSort: true, columns: "4", channel: "all" },
   },
   categories: {
     label: "Category links",
@@ -474,7 +477,7 @@ function validateProp(spec: PropSpec, value: unknown, path: string, issues: Issu
 }
 
 function validateTheme(raw: unknown, issues: Issues): LayoutTheme {
-  const fallback: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable", contentWidth: "standard", sectionSpacing: "balanced", textScale: "normal", contrast: "standard", reduceMotion: false };
+  const fallback: LayoutTheme = { accent: "", mode: "light", backgroundEffect: "none", font: "sans", radius: "soft", density: "comfortable", contentWidth: "standard", sectionSpacing: "balanced", textScale: "normal", contrast: "standard", reduceMotion: false };
   if (raw === undefined) return fallback;
   if (!isPlainObject(raw)) {
     issues.push({ path: "theme", message: "Expected a theme." });
@@ -490,6 +493,7 @@ function validateTheme(raw: unknown, issues: Issues): LayoutTheme {
   }
   const choices = {
     mode: ["light", "dark"],
+    backgroundEffect: ["none", "creator-glow"],
     font: ["sans", "serif", "mono"],
     radius: ["sharp", "soft", "round"],
     density: ["compact", "comfortable"],
@@ -665,6 +669,7 @@ export function validateLayout(raw: unknown): LayoutValidation {
 export const DEFAULT_LAYOUT_THEME: LayoutTheme = {
   accent: "",
   mode: "light",
+  backgroundEffect: "none",
   font: "sans",
   radius: "soft",
   density: "comfortable",
