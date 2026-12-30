@@ -5,7 +5,14 @@ const MAX_SECTIONS = 24;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 const DEFAULT_THEME: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable" };
-const DEFAULT_CHROME: StorefrontChrome = { headerLinks: [], footerLinks: [], footerNote: "", showCart: true };
+const DEFAULT_CHROME: StorefrontChrome = {
+  headerLinks: [],
+  footerLinks: [],
+  footerNote: "",
+  showStoreName: false,
+  showCart: false,
+  showChannelSwitcher: false,
+};
 
 export type LayoutCodeResult =
   | { ok: true; layout: StoreLayout; formulaCount: number }
@@ -294,14 +301,21 @@ function validateChrome(raw: unknown): { chrome?: StorefrontChrome; error?: stri
     const headerLinks = readLinks(raw.headerLinks, "headerLinks");
     const footerLinks = readLinks(raw.footerLinks, "footerLinks");
     const footerNote = raw.footerNote === undefined ? "" : raw.footerNote;
-    const showCart = raw.showCart === undefined ? true : raw.showCart;
+    // Old layout documents carried showCart=true as an automatic platform default. Treat those
+    // documents as opt-out legacy chrome until the merchant explicitly saves the new controls.
+    const legacyChrome = raw.showStoreName === undefined;
+    const showStoreName = legacyChrome ? false : raw.showStoreName;
+    const showCart = legacyChrome ? false : raw.showCart === undefined ? false : raw.showCart;
+    const showChannelSwitcher = raw.showChannelSwitcher === undefined ? false : raw.showChannelSwitcher;
     if (typeof footerNote !== "string" || footerNote.length > 240) {
       return { error: "chrome.footerNote must be text of 240 characters or fewer." };
     }
+    if (typeof showStoreName !== "boolean") return { error: "chrome.showStoreName must be true or false." };
     if (typeof showCart !== "boolean") return { error: "chrome.showCart must be true or false." };
-    const extra = Object.keys(raw).find((key) => !["headerLinks", "footerLinks", "footerNote", "showCart"].includes(key));
+    if (typeof showChannelSwitcher !== "boolean") return { error: "chrome.showChannelSwitcher must be true or false." };
+    const extra = Object.keys(raw).find((key) => !["headerLinks", "footerLinks", "footerNote", "showStoreName", "showCart", "showChannelSwitcher"].includes(key));
     if (extra) return { error: `Unknown chrome setting: ${extra}.` };
-    return { chrome: { headerLinks, footerLinks, footerNote: footerNote.trim(), showCart } };
+    return { chrome: { headerLinks, footerLinks, footerNote: footerNote.trim(), showStoreName, showCart, showChannelSwitcher } };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "The storefront navigation is invalid." };
   }
