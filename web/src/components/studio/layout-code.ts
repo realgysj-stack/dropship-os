@@ -1,10 +1,11 @@
-import type { LayoutPropValue, LayoutTheme, StoreLayout, LayoutSection } from "../../lib/types";
+import type { LayoutPropValue, LayoutTheme, StorefrontChrome, StoreLayout, LayoutSection } from "../../lib/types";
 import { SECTION_BY_TYPE, type FieldSpec } from "./section-catalogue";
 
 const MAX_SECTIONS = 24;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 const DEFAULT_THEME: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable" };
+const DEFAULT_CHROME: StorefrontChrome = { headerLinks: [], footerLinks: [], footerNote: "", showCart: true };
 
 export type LayoutCodeResult =
   | { ok: true; layout: StoreLayout; formulaCount: number }
@@ -265,6 +266,47 @@ function validateTheme(raw: unknown): { theme?: LayoutTheme; error?: string } {
   return { theme };
 }
 
+function validateChrome(raw: unknown): { chrome?: StorefrontChrome; error?: string } {
+  if (raw === undefined) return { chrome: { ...DEFAULT_CHROME, headerLinks: [], footerLinks: [] } };
+  if (!isRecord(raw)) return { error: "chrome must be an object." };
+
+  const readLinks = (value: unknown, key: "headerLinks" | "footerLinks") => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new Error(`chrome.${key} must be an array.`);
+    if (value.length > 6) throw new Error(`chrome.${key} can contain at most six links.`);
+    return value.map((item, index) => {
+      if (!isRecord(item)) throw new Error(`chrome.${key} item ${index + 1} must be an object.`);
+      const label = item.label;
+      const href = item.href;
+      if (typeof label !== "string" || !label.trim() || label.trim().length > 36) {
+        throw new Error(`chrome.${key} item ${index + 1} needs a label of 1–36 characters.`);
+      }
+      if (typeof href !== "string" || !href.trim() || !safeHref(href.trim())) {
+        throw new Error(`chrome.${key} item ${index + 1} needs a safe https:// URL, /path or #anchor.`);
+      }
+      const extra = Object.keys(item).find((name) => !["label", "href"].includes(name));
+      if (extra) throw new Error(`Unknown chrome link field: ${extra}.`);
+      return { label: label.trim(), href: href.trim() };
+    });
+  };
+
+  try {
+    const headerLinks = readLinks(raw.headerLinks, "headerLinks");
+    const footerLinks = readLinks(raw.footerLinks, "footerLinks");
+    const footerNote = raw.footerNote === undefined ? "" : raw.footerNote;
+    const showCart = raw.showCart === undefined ? true : raw.showCart;
+    if (typeof footerNote !== "string" || footerNote.length > 240) {
+      return { error: "chrome.footerNote must be text of 240 characters or fewer." };
+    }
+    if (typeof showCart !== "boolean") return { error: "chrome.showCart must be true or false." };
+    const extra = Object.keys(raw).find((key) => !["headerLinks", "footerLinks", "footerNote", "showCart"].includes(key));
+    if (extra) return { error: `Unknown chrome setting: ${extra}.` };
+    return { chrome: { headerLinks, footerLinks, footerNote: footerNote.trim(), showCart } };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The storefront navigation is invalid." };
+  }
+}
+
 /**
  * Parse and validate the JSON layout language used by the code panel. This is a declarative
  * document, not JavaScript/HTML: only the storefront's supported sections and props are accepted.
@@ -280,6 +322,8 @@ export function parseLayoutCode(source: string): LayoutCodeResult {
   if (!isRecord(raw)) return { ok: false, message: "The layout must start with a JSON object." };
   if (raw.version !== undefined && raw.version !== 1) return { ok: false, message: "Only layout version 1 is supported." };
   const themeResult = validateTheme(raw.theme);
+  const chromeResult = validateChrome(raw.chrome);
+  if (chromeResult.error || !chromeResult.chrome) return { ok: false, message: chromeResult.error ?? "The storefront navigation is invalid." };
   if (themeResult.error || !themeResult.theme) return { ok: false, message: themeResult.error ?? "The theme is invalid." };
   if (!Array.isArray(raw.sections)) return { ok: false, message: "sections must be an array." };
   if (raw.sections.length > MAX_SECTIONS) return { ok: false, message: `A page can have at most ${MAX_SECTIONS} sections.` };
@@ -323,12 +367,12 @@ export function parseLayoutCode(source: string): LayoutCodeResult {
     sections.push({ id: section.id, type: section.type, visible: section.visible !== false, props });
   }
 
-  const extraRoot = Object.keys(raw).find((key) => !["version", "theme", "sections"].includes(key));
+  const extraRoot = Object.keys(raw).find((key) => !["version", "theme", "chrome", "sections"].includes(key));
   if (extraRoot) return { ok: false, message: `Unknown layout key: ${extraRoot}.` };
 
   return {
     ok: true,
-    layout: { version: 1, theme: themeResult.theme, sections },
+    layout: { version: 1, theme: themeResult.theme, chrome: chromeResult.chrome, sections },
     formulaCount: formulas.count,
   };
 }
