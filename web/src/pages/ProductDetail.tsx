@@ -55,19 +55,17 @@ export function ProductPage({ slug, shop }: { slug: string; shop?: string | null
     );
   }
 
-  return <ProductView key={product.data.slug} product={product.data} addItem={addItem} shopSlug={shopSlug ?? null} shopName={shopName} />;
+  return <ProductView key={product.data.slug} product={product.data} addItem={addItem} shopSlug={shopSlug ?? null} />;
 }
 
 function ProductView({
   product,
   addItem,
   shopSlug,
-  shopName,
 }: {
   product: ProductDetail;
   addItem: ReturnType<typeof useCart>["addItem"];
   shopSlug: string | null;
-  shopName: string;
 }) {
   const gallery = useMemo(() => {
     const list = [product.hero, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean);
