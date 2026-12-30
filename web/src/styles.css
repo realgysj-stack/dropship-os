@@ -6284,6 +6284,12 @@ select.input {
   --shop-chrome-fg: #f6f4ef;
   --shop-chrome-muted: #b8b5ae;
   --shop-chrome-line: rgba(255, 255, 255, 0.14);
+  --paper: #0b0b0e;
+  --paper-2: #14141a;
+  --ink: #f6f4f0;
+  --ink-2: #dedbd4;
+  --text-muted: #b3afa8;
+  --line: #2a2a32;
 }
 
 .store-chrome .shop-bar {
@@ -6291,6 +6297,7 @@ select.input {
   top: 0;
   z-index: 40;
   color: var(--shop-chrome-fg);
+  background: rgba(255, 255, 255, 0.94);
   background: color-mix(in srgb, var(--shop-chrome-bg) 92%, transparent);
   border-bottom: 1px solid var(--shop-chrome-line);
   backdrop-filter: blur(18px) saturate(150%);
@@ -6336,6 +6343,11 @@ select.input {
 .store-chrome .shop-bar-nav a:hover,
 .store-chrome .shop-bar-nav a[aria-current="page"] {
   color: var(--shop-chrome-fg);
+}
+
+.store-chrome[data-mode="dark"] .shop-bar {
+  background: rgba(17, 17, 19, 0.94);
+  background: color-mix(in srgb, var(--shop-chrome-bg) 92%, transparent);
 }
 
 .store-chrome .shop-bar-actions {
@@ -6492,4 +6504,21 @@ select.input {
 }
 .st-canvas-frame .store-chrome .shop-bar-mobile-menu {
   padding-inline: clamp(0.75rem, 3vw, 2rem);
+}
+
+/* Container-based breakpoints make the studio's 390px mobile preview behave like a phone
+   even while the editor itself is open on a wide desktop monitor. */
+.st-canvas-frame {
+  container-type: inline-size;
+}
+@container (max-width: 720px) {
+  .st-canvas-frame .store-chrome .shop-bar-nav {
+    display: none;
+  }
+  .st-canvas-frame .store-chrome .shop-bar-menu-toggle {
+    display: grid;
+  }
+  .st-canvas-frame .store-chrome .shop-bar-inner {
+    min-height: 62px;
+  }
 }
