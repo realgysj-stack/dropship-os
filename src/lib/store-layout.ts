@@ -77,7 +77,7 @@ export const SECTION_SPECS: Record<string, SectionSpec> = {
       document: { kind: "json", max: 24000 },
       label: { kind: "text", max: 60 },
     },
-    defaults: { document: "{\\"version\\":1,\\"nodes\\":[]}", label: "Custom composition" },
+    defaults: { document: "{\"version\":1,\"nodes\":[]}", label: "Custom composition" },
   },
   announcement: {
     label: "Announcement bar",
