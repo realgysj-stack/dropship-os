@@ -137,3 +137,64 @@ scope, analytics, seed, events, email, payments, perf, UX copy, acceptance vs th
   discounts/settings remain out of scope for this wave and are not faked.
 - The legacy server-action checkout path (`src/app/actions/shop.ts`) still serves the master
   store only; the JSON API is the path the storefront uses.
+
+## Wave 3 — assistant upgrade implementation
+
+Source: plans/elberto-assistant-upgrade.md (audit of 40 read-only agents + 3-part prompt).
+
+| id | job | area | status |
+|---|---|---|---|
+| w1_state | conversation state table + store module | schema, new lib | done |
+| w2_route | assistant route hardening (token, CORS, limits, request id) | api | done |
+| w3_engine | engine grounding: store scope, cart money, variant stock, budget, gift, copy | lib/assistant.ts | done |
+| w4_grounding | model grounding, history trust, PII redaction, circuit breaker | lib/assistant-model.ts | done |
+| w5_client | store-scoped state, abort/retry, accessibility contrast | web/ | done |
+| w6_policies | single policy source of truth | new lib + policy routes | done |
+| w7_tools | server tool layer with validation and confirmed writes | new lib | done |
+| w8_merchant | honest merchant hosting facts | new lib | done |
+| y1_planner | model planner with tool loop and confirmation flow | new lib | done |
+| y2_client_cart | client cart rendering, confirmation buttons | web/ | done |
+| z1_wiring | end-to-end route wiring: store slug, state, planner | api | done |
+| z2_merchant_intent | merchant and complaint intents in the engine | lib/assistant.ts | done |
+| z3_acceptance | acceptance conversations A-L | tests | done |
+| f1_planner_state | pending questions surfaced, shownIds used for ordinals | lib/assistant-planner.ts | done |
+| g1_model_grounding | ungrounded success claims, policy, money, stock, percent, days | lib/assistant-model.ts | done |
+| g2_scope_leaks | cross-store cart and conversation leaks | lib/assistant.ts, conversations | done |
+| g3_ui_fixes | tap targets, contrast, focus, stale confirmations | web/ | done |
+| g4_tools_safety | qty-0 deletion, order store scope, log hygiene | lib/assistant-tools.ts | done |
+| p1_planner_variant_discount | variant stock in facts, discount clear confirmation | lib/assistant-planner.ts | done |
+| p2_route_idempotency | write idempotency key, stale pending question | api | done |
+| p3_conversation_lifecycle | id-keyed resume, boot index dedupe | conversations, schema | done |
+| c1_deadcode | remove dead export, fix misleading comment | lib | done |
+| d1_docs | API contract, store honesty, architecture note | docs | done |
+
+Baseline before wave: 160 tests passing (12 files), typecheck clean.
+Final: 387 tests passing (29 files), 0 skipped, typecheck clean, Next build and Vite build clean.
+Verification fixed one pre-existing flaky assertion in tests/integrations.test.ts (tampered ciphertext
+rewrote trailing base64 characters, which can decode to identical bytes) so the suite is deterministic.
+
+### Adversarial findings fixed after verification
+
+- Ungrounded success claim ("I've added it to your cart") could pass with a failed or absent write.
+- Policy evidence matched by bare keyword, so "free express shipping on every order" validated.
+- Prices compared against one global set, so another product's price could be quoted for it.
+- Worded stock claims ("is in stock") were never checked; variant stock was dropped from the facts.
+- Discount percentages grounded by the sales-tax figure; handling hours contaminated day counts.
+- update_cart_item_quantity with qty 0 deleted a line with no confirmation.
+- lookup_order was not store-scoped; tool failures logged raw SQLite messages.
+- The deterministic engine disclosed a cart belonging to another store.
+- Conversations could be resumed under a different store than they were created in.
+- Cart write idempotency existed but was never keyed, so a retried request duplicated writes.
+- A stale pending question survived a rules-only fallback turn.
+- Tap targets under 44px on the purchase path, a 4.11:1 "View" label, and stale confirmations
+  stayed clickable.
+
+### Known limitations left in place
+
+- Proxy header trust for rate limiting is unchanged; per-IP limits remain spoofable unless the
+  deployment sets TRUST_PROXY_HEADERS, while global and per-cart caps still bound spend.
+- A price swap between two products inside a single undivided clause is not detected; cross-clause
+  and cross-sentence swaps are.
+- The rules-only path still resolves an ordinal by re-ranking a fresh search, unlike the planner.
+- Product titles reach the model as quoted plain text; claims drawn from them are validated, so an
+  instruction inside a title cannot be acted on as policy.

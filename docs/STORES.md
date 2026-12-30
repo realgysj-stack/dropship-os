@@ -55,5 +55,7 @@ hide or publish a listing, and create a storefront.
 ## What this does not include yet
 
 Merchant self-serve signup and per-merchant login, per-store themes and page builders,
-real payment capture, and per-store discounts or settings. Those are separate
-programmes; the data model above is what they build on.
+real payment capture, per-merchant payouts, and per-store discounts or settings. Those
+are separate programmes; the data model above is what they build on. Stores exist only
+because staff create them in the admin console, and no money moves to a store: checkout
+records an order and marks it paid without calling a payment provider.
