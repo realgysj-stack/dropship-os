@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { FreeformDocument, FreeformNode, FreeformNodeType, FreeformScalar, LayoutSection } from "../../lib/types";
+import type { FreeformDocument, FreeformNode, FreeformNodeType, FreeformScalar } from "../../lib/types";
 import type { LayoutEditor } from "./use-layout-editor";
 
 const NODE_TYPES: { type: FreeformNodeType; label: string; hint: string }[] = [
@@ -156,8 +156,13 @@ export function FreeformEditor({ editor }: { editor: LayoutEditor }) {
     }
     const newNode: FreeformNode = { id: makeId(type), type, props: defaults(type), children: [] };
     const parent = selectedNode && CONTAINERS.has(selectedNode.type) ? selectedNode : null;
-    if (parent && flatten([parent]).length >= 16) {
-      setMessage("This container is full. Choose another container or add an element at the root.");
+    const selectedDepth = flat.find((entry) => entry.node.id === parent?.id)?.depth ?? 0;
+    if (parent && (parent.children.length >= 16 || selectedDepth >= 4)) {
+      setMessage(parent.children.length >= 16 ? "This container is full. Choose another container or add an element at the root." : "This container is at the maximum nesting depth. Add the new element at the root instead.");
+      return;
+    }
+    if (!parent && document.nodes.length >= 16) {
+      setMessage("This canvas has 16 root slots. Select a container or grid to nest another element.");
       return;
     }
     commitNodes(parent ? appendToTree(document.nodes, parent.id, newNode) : [...document.nodes, newNode]);
