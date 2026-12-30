@@ -38,13 +38,32 @@ function defaults(type: FreeformNodeType): Record<string, FreeformScalar> {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function normaliseDraftNodes(raw: unknown, depth = 0, budget = { count: 0 }): FreeformNode[] {
+  if (!Array.isArray(raw) || depth > 5) return [];
+  const result: FreeformNode[] = [];
+  for (const entry of raw.slice(0, 16)) {
+    if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.type !== "string" || !NODE_TYPES.some((item) => item.type === entry.type)) continue;
+    budget.count += 1;
+    if (budget.count > 48) break;
+    const type = entry.type as FreeformNodeType;
+    const rawProps = isRecord(entry.props) ? entry.props : {};
+    const props: Record<string, FreeformScalar> = {};
+    for (const [key, value] of Object.entries(rawProps)) {
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") props[key] = value;
+    }
+    const children = CONTAINERS.has(type) ? normaliseDraftNodes(entry.children, depth + 1, budget) : [];
+    result.push({ id: entry.id, type, props, children });
+  }
+  return result;
+}
 function parseDocument(source: unknown): FreeformDocument {
   try {
     const parsed: unknown = typeof source === "string" ? JSON.parse(source) : source;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { version: 1, nodes: [] };
-    const value = parsed as Record<string, unknown>;
-    if (!Array.isArray(value.nodes)) return { version: 1, nodes: [] };
-    return { version: 1, nodes: value.nodes as FreeformNode[] };
+    if (!isRecord(parsed) || !Array.isArray(parsed.nodes)) return { version: 1, nodes: [] };
+    return { version: 1, nodes: normaliseDraftNodes(parsed.nodes) };
   } catch {
     return { version: 1, nodes: [] };
   }
@@ -75,6 +94,14 @@ function moveSibling(nodes: FreeformNode[], id: string, delta: number): Freeform
 }
 function duplicateId(node: FreeformNode): FreeformNode {
   return { ...node, id: makeId(node.type), props: { ...node.props }, children: node.children.map(duplicateId) };
+}
+function siblingCount(nodes: FreeformNode[], id: string): number | null {
+  if (nodes.some((node) => node.id === id)) return nodes.length;
+  for (const node of nodes) {
+    const nested = siblingCount(node.children ?? [], id);
+    if (nested !== null) return nested;
+  }
+  return null;
 }
 function duplicateTree(nodes: FreeformNode[], id: string): { nodes: FreeformNode[]; id: string | null } {
   for (let i = 0; i < nodes.length; i += 1) {
@@ -182,6 +209,13 @@ export function FreeformEditor({ editor }: { editor: LayoutEditor }) {
   };
 
   const duplicateNode = (id: string) => {
+    const source = findNode(document.nodes, id);
+    if (!source) return;
+    const copyCount = flatten([source]).length;
+    if (flat.length + copyCount > 48 || (siblingCount(document.nodes, id) ?? 16) >= 16) {
+      setMessage("This canvas or container has reached its element limit.");
+      return;
+    }
     const result = duplicateTree(document.nodes, id);
     if (result.id) {
       commitNodes(result.nodes);
