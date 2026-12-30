@@ -12,6 +12,8 @@ let licenceRoute: typeof import("@/app/api/merchants/licence/route");
 let catalogueRoute: typeof import("@/app/api/merchants/catalogue/route");
 let listingRoute: typeof import("@/app/api/merchants/listings/[id]/route");
 let storeRoute: typeof import("@/app/api/stores/[address]/route");
+let merchRoute: typeof import("@/app/api/merchants/products/route");
+let productsRoute: typeof import("@/app/api/products/route");
 
 beforeAll(async () => {
   process.env.DATABASE_PATH = join(mkdtempSync(join(tmpdir(), "elberto-merchants-")), "test.db");
@@ -24,6 +26,93 @@ beforeAll(async () => {
   catalogueRoute = await import("@/app/api/merchants/catalogue/route");
   listingRoute = await import("@/app/api/merchants/listings/[id]/route");
   storeRoute = await import("@/app/api/stores/[address]/route");
+  merchRoute = await import("@/app/api/merchants/products/route");
+  productsRoute = await import("@/app/api/products/route");
+
+  it("keeps creator merch private to its owner and separates it from supplier dropshipping", async () => {
+    const owner = await signup("Creator Merch", "creator-merch@example.com");
+    const other = await signup("Other Creator", "other-creator@example.com");
+    await pay(owner.token);
+    await pay(other.token);
+
+    const created = await merchRoute.POST(post("/api/merchants/products", {
+      title: "Creator Logo Hoodie",
+      subtitle: "A branded hoodie for the community.",
+      description: "Original creator merch.",
+      category: "Apparel",
+      priceCents: 3499,
+      costCents: 1200,
+      inventory: 25,
+      imageUrl: "https://images.example.com/creator-hoodie.jpg",
+    }, owner.token));
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as { product: { id: number; listingId: number } };
+    expect(createdBody.product.id).toBeGreaterThan(0);
+
+    const product = db().prepare(
+      "SELECT owner_store_id, supplier_id, inventory FROM products WHERE id = ?"
+    ).get(createdBody.product.id) as { owner_store_id: number; supplier_id: number | null; inventory: number };
+    expect(product.owner_store_id).toBe(owner.store.id);
+    expect(product.supplier_id).toBeNull();
+    expect(product.inventory).toBe(25);
+
+    const otherAttempt = await catalogueRoute.POST(post("/api/merchants/catalogue", {
+      productId: createdBody.product.id,
+      priceCents: 4000,
+    }, other.token));
+    expect(otherAttempt.status).toBe(400);
+    expect((await otherAttempt.json()).error).toMatch(/not available/i);
+
+    const supplier = db().prepare(
+      "INSERT INTO suppliers (name, slug, country) VALUES (?, ?, ?)"
+    ).run("Demo Supplier", "demo-supplier-channel", "United Kingdom");
+    const supplierProduct = db().prepare(
+      "INSERT INTO products (slug, title, category, price_cents, cost_cents, supplier_id, inventory, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')"
+    ).run("demo-supplier-product-channel", "Supplier Sample Product", "Accessories", 1800, 700, Number(supplier.lastInsertRowid), 40);
+    const dropshipListing = await catalogueRoute.POST(post("/api/merchants/catalogue", {
+      productId: Number(supplierProduct.lastInsertRowid),
+      priceCents: 2999,
+    }, owner.token));
+    expect(dropshipListing.status).toBe(201);
+
+    const dashboardResponse = await meRoute.GET(get("/api/merchants/me", { authorization: `Bearer ${owner.token}` }));
+    const dashboard = (await dashboardResponse.json()) as {
+      listings: { productId: number; channel: string; supplierName: string | null }[];
+      catalogue: { id: number }[];
+    };
+    const merchListing = dashboard.listings.find((item) => item.productId === createdBody.product.id);
+    const dropshipItem = dashboard.listings.find((item) => item.productId === Number(supplierProduct.lastInsertRowid));
+    expect(merchListing?.channel).toBe("merch");
+    expect(dropshipItem?.channel).toBe("dropshipping");
+    expect(dropshipItem?.supplierName).toBe("Demo Supplier");
+    expect(dashboard.catalogue.some((item) => item.id === createdBody.product.id)).toBe(false);
+
+    const merchShelf = await productsRoute.GET(get(`/api/products?store=${owner.store.slug}&channel=merch`));
+    const merchProducts = (await merchShelf.json()) as { products: { id: number; channel: string }[] };
+    expect(merchProducts.products.some((item) => item.id === createdBody.product.id && item.channel === "merch")).toBe(true);
+    expect(merchProducts.products.some((item) => item.id === Number(supplierProduct.lastInsertRowid))).toBe(false);
+
+    const dropshipShelf = await productsRoute.GET(get(`/api/products?store=${owner.store.slug}&channel=dropshipping`));
+    const dropshipProducts = (await dropshipShelf.json()) as { products: { id: number; channel: string }[] };
+    expect(dropshipProducts.products.some((item) => item.id === Number(supplierProduct.lastInsertRowid) && item.channel === "dropshipping")).toBe(true);
+    expect(dropshipProducts.products.some((item) => item.id === createdBody.product.id)).toBe(false);
+  });
+
+  it("validates and refuses unsafe merch image URLs", async () => {
+    const owner = await signup("Safe Merch", "safe-merch@example.com");
+    await pay(owner.token);
+    const response = await merchRoute.POST(post("/api/merchants/products", {
+      title: "Unsafe Item",
+      category: "Merch",
+      priceCents: 2500,
+      costCents: 0,
+      inventory: 1,
+      imageUrl: "javascript:alert(1)",
+    }, owner.token));
+    expect(response.status).toBe(400);
+    expect((await response.json()).fieldErrors.imageUrl).toBeTruthy();
+  });
+
 });
 
 const BASE = "http://localhost";
