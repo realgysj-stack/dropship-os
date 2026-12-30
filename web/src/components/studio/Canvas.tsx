@@ -195,7 +195,17 @@ export function Canvas({
                 onDragLeave={onEmptyLeave}
                 onDrop={onEmptyDrop}
               >
-                <p className="st-canvas-empty-title">Drop an element here</p>
+                <div className="st-canvas-empty-content">
+                  <span className="st-canvas-empty-mark" aria-hidden="true">+</span>
+                  <p className="st-canvas-empty-title">Build your storefront</p>
+                  <p className="st-canvas-empty-copy">Start with a hero, tell your story, or show your products. You can change everything later.</p>
+                  <div className="st-canvas-empty-actions">
+                    <button type="button" className="st-btn st-btn-primary" onClick={() => editor.addSection("hero")}>Add hero</button>
+                    <button type="button" className="st-btn" onClick={() => editor.addSection("catalogue")}>Add product catalogue</button>
+                    <button type="button" className="st-btn" onClick={() => editor.addSection("richText")}>Add a story</button>
+                  </div>
+                  <p className="st-canvas-empty-hint">Or choose any element from the left panel.</p>
+                </div>
               </div>
             )}
           </StoreChromeView>
