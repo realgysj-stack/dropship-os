@@ -7,6 +7,7 @@ import { Inspector } from "../components/studio/Inspector";
 import { Palette } from "../components/studio/Palette";
 import { useLayoutEditor } from "../components/studio/use-layout-editor";
 import { SECTION_BY_TYPE } from "../components/studio/section-catalogue";
+import { isUntouchedStarter } from "../components/studio/starter";
 
 /**
  * The storefront studio: the merchant's own page editor.
@@ -133,7 +134,10 @@ function StudioLocked() {
 type SaveState = { status: "idle" | "saving" | "saved" | "error"; message?: string };
 
 function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
-  const editor = useLayoutEditor(data.layout);
+  // A shop that has never saved a page arrives on the starter document. The studio shows it as a
+  // blank canvas instead: the merchant builds their own page rather than inheriting a template.
+  const starter = useMemo(() => isUntouchedStarter(data.layout), [data.layout]);
+  const editor = useLayoutEditor(useMemo(() => (starter ? { ...data.layout, sections: [] } : data.layout), [starter, data.layout]));
   const [device, setDevice] = useState<DeviceWidth>("desktop");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
   const [showClear, setShowClear] = useState(false);
@@ -210,6 +214,8 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [editor.dirty]);
 
+  const total = editor.layout.sections.length;
+  const sectionCount = `${total} ${total === 1 ? "section" : "sections"}`;
   const status = save.status === "saving" ? "Saving…" : editor.dirty ? "Unsaved changes" : save.status === "error" ? "Not saved" : "Saved";
 
   return (
@@ -255,7 +261,13 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
           <Link to={`/${data.store.slug}`} className="st-btn">
             View shop
           </Link>
-          <button type="button" className="st-btn st-btn-primary" onClick={() => void onSave()} disabled={save.status === "saving"}>
+          <button
+            type="button"
+            className="st-btn st-btn-primary"
+            onClick={() => void onSave()}
+            disabled={save.status === "saving" || editor.layout.sections.length === 0}
+            title={editor.layout.sections.length === 0 ? "Add a section before saving" : undefined}
+          >
             Save page
           </button>
         </div>
@@ -314,10 +326,10 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
             <p className="st-statusline">
               Editing <strong>{SECTION_BY_TYPE[editor.selected.type]?.label ?? editor.selected.type}</strong>
               <span aria-hidden="true"> · </span>
-              {editor.layout.sections.length} sections
+              {sectionCount}
             </p>
           ) : (
-            <p className="st-statusline">{editor.layout.sections.length} sections</p>
+            <p className="st-statusline">{sectionCount}</p>
           )}
         </main>
 

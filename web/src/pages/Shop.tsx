@@ -5,7 +5,7 @@ import { BRAND_NAME } from "../lib/brand";
 import { useAsyncData } from "../lib/use-async-data";
 import { StorefrontRenderer } from "../components/storefront/StorefrontRenderer";
 import type { CatalogueControls } from "../components/storefront/contract";
-import type { PublicStore, StoreLayout } from "../lib/types";
+import type { StoreLayout } from "../lib/types";
 import { ProductGridSkeleton, Skeleton } from "../components/ui";
 
 const SORTS = [
@@ -23,53 +23,6 @@ function readSort(value: string | null): SortValue {
 }
 
 const EMPTY_CATALOGUE = { products: [], categories: [], total: 0 };
-
-/**
- * The page a shop falls back to when its saved layout cannot be read: the classic storefront,
- * a hero carrying the shop's own words followed by its whole catalogue, filters and all.
- */
-function fallbackLayout(store: PublicStore): StoreLayout {
-  return {
-    version: 1,
-    theme: {
-      accent: store.themeColor || "",
-      mode: "light",
-      font: "sans",
-      radius: "soft",
-      density: "comfortable",
-    },
-    sections: [
-      {
-        id: "hero",
-        type: "hero",
-        visible: true,
-        props: {
-          eyebrow: "Shop",
-          title: store.name,
-          subtitle: store.tagline || "",
-          description: store.description || "",
-          ctaLabel: "",
-          ctaHref: "",
-          imageUrl: "",
-          align: "left",
-          height: "tall",
-        },
-      },
-      {
-        id: "catalogue",
-        type: "catalogue",
-        visible: true,
-        props: {
-          title: "Shop all",
-          subtitle: "",
-          showSearch: true,
-          showSort: true,
-          columns: "4",
-        },
-      },
-    ],
-  };
-}
 
 /** A single shop's storefront: the page its owner saved, or the classic sweep if that is unreadable. */
 export function ShopPage({ slug }: { slug: string }) {
@@ -127,7 +80,10 @@ export function ShopPage({ slug }: { slug: string }) {
     }
   }, [profile.status, profile.data?.name]);
 
-  const layout = useMemo(() => (store ? savedLayout.data ?? fallbackLayout(store) : null), [savedLayout.data, store]);
+  // The page is the merchant's own document and nothing else. There is no built-in template to
+  // stand in for it: if it cannot be read we say so and offer a retry, rather than quietly
+  // dressing the shop in a page its owner never wrote.
+  const layout = useMemo(() => savedLayout.data ?? null, [savedLayout.data]);
 
   const categories = catalogue.data?.categories ?? [];
   const products = catalogue.data?.products ?? [];
@@ -204,7 +160,7 @@ export function ShopPage({ slug }: { slug: string }) {
     );
   }
 
-  if (profile.status === "error" || !store || !layout) {
+  if (profile.status === "error" || !store) {
     return (
       <div className="page shop-page">
         <section className="shop-hero">
@@ -220,6 +176,32 @@ export function ShopPage({ slug }: { slug: string }) {
                 <button type="button" className="btn btn-quiet" onClick={profile.reload}>
                   Try again
                 </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (!layout) {
+    return (
+      <div className="page shop-page">
+        <section className="shop-hero">
+          <div className="shell shop-hero-inner">
+            <div className="shop-hero-missing">
+              <p className="eyebrow">Shop page</p>
+              <h1 className="shop-hero-name">{shopName}</h1>
+              <p className="shop-hero-tagline">
+                We couldn't open this shop's page just now. Nothing is lost — a second try usually opens it.
+              </p>
+              <div className="shop-hero-actions">
+                <button type="button" className="btn btn-solid" onClick={savedLayout.reload}>
+                  Try again
+                </button>
+                <Link to="/shops" className="btn btn-quiet">
+                  Browse the shops
+                </Link>
               </div>
             </div>
           </div>

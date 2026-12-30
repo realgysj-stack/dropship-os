@@ -2,8 +2,9 @@ import { BRAND_NAME, BRAND_TAGLINE } from "./lib/brand";
 import { Component, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { CartProvider } from "./lib/cart-context";
 import { Link, RouterProvider, matchPath, useLocation } from "./router";
-import { isCodeSegment, isReservedSegment, isShopSlug, pathSegments } from "./lib/paths";
+import { isCodeSegment, isReservedSegment, isShopSlug, pathSegments, shopSlugFromPath } from "./lib/paths";
 import { Header } from "./components/Header";
+import { ShopChrome } from "./components/ShopChrome";
 import { Footer } from "./components/Footer";
 import { Assistant } from "./components/Assistant";
 import { HomePage } from "./pages/Home";
@@ -137,10 +138,16 @@ function Routes() {
 /**
  * The studio and the owner dashboard are working surfaces, not shop pages: they own the whole
  * viewport, so they render without the storefront header, footer or assistant over the top.
+ *
+ * Everything else is one of two frames. A shop page belongs to its shop, so it wears that shop's
+ * own bar and footer rather than the network's — the network's promotion, its directory links and
+ * its marketing footer are for the network's own pages. The assistant stays in both, because
+ * either way there is a customer who might want help.
  */
 function Frame() {
   const { pathname } = useLocation();
   const bare = pathname === "/merchant/studio" || pathname === "/merchant/overview";
+  const shopSlug = shopSlugFromPath(pathname);
 
   if (bare) {
     return (
@@ -152,17 +159,33 @@ function Frame() {
     );
   }
 
+  const page = (
+    <main id="main" tabIndex={-1}>
+      <ErrorBoundary>
+        <Routes />
+      </ErrorBoundary>
+    </main>
+  );
+
+  if (shopSlug) {
+    return (
+      <>
+        <a className="skip-link" href="#main">
+          Skip to content
+        </a>
+        <ShopChrome slug={shopSlug}>{page}</ShopChrome>
+        <Assistant />
+      </>
+    );
+  }
+
   return (
     <>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
       <Header />
-      <main id="main" tabIndex={-1}>
-        <ErrorBoundary>
-          <Routes />
-        </ErrorBoundary>
-      </main>
+      {page}
       <Footer />
       <Assistant />
     </>

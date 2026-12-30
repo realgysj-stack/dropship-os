@@ -1,14 +1,16 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type DragEvent } from "react";
 import type { SectionDefinition } from "./section-catalogue";
 import { SECTION_DEFS } from "./section-catalogue";
 import type { LayoutEditor } from "./use-layout-editor";
+import { activeDrag, beginDrag, dropSideFor, endDrag, landingIndex, leftTarget, type DropSide } from "./drag";
 
 /**
  * The studio's left rail: the element palette and the page outline.
  *
- * Everything here is a button, including reordering. Drag-and-drop would look modern and then
- * exclude anyone on a keyboard or a screen reader, and this is the only way to restructure a page,
- * so the outline has to work the same for every merchant.
+ * Both halves drag. An element drags out of the palette onto the canvas, and an outline row
+ * drags up or down the page. Every one of those moves also has a plain button — Up, Down,
+ * Duplicate, Delete, or simply clicking to add — because drag-and-drop alone would strand
+ * anyone using a keyboard or a screen reader, and this is the only way to restructure a page.
  */
 
 /** Palette groups, in the order they are shown. Types not listed here are simply not offered. */
@@ -27,9 +29,12 @@ function matchesQuery(definition: SectionDefinition, needle: string): boolean {
   return definition.label.toLowerCase().includes(needle) || definition.description.toLowerCase().includes(needle);
 }
 
+type Over = { id: string; side: DropSide };
+
 export function Palette({ editor }: { editor: LayoutEditor }) {
   const [tab, setTab] = useState<"elements" | "page">("elements");
   const [query, setQuery] = useState("");
+  const [over, setOver] = useState<Over | null>(null);
   const baseId = useId();
   const elementsTabId = `${baseId}-elements-tab`;
   const pageTabId = `${baseId}-page-tab`;
@@ -42,6 +47,32 @@ export function Palette({ editor }: { editor: LayoutEditor }) {
   );
 
   const sections = editor.layout.sections;
+
+  const rowOver = (id: string, event: DragEvent<HTMLElement>) => {
+    const payload = activeDrag();
+    if (!payload || payload.kind !== "move") return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    const side = dropSideFor(event);
+    setOver((current) => (current && current.id === id && current.side === side ? current : { id, side }));
+  };
+
+  const rowLeave = (id: string, event: DragEvent<HTMLElement>) => {
+    if (!leftTarget(event)) return;
+    setOver((current) => (current && current.id === id ? null : current));
+  };
+
+  const rowDrop = (id: string, event: DragEvent<HTMLElement>) => {
+    const payload = activeDrag();
+    if (!payload || payload.kind !== "move") return;
+    event.preventDefault();
+    const side = dropSideFor(event);
+    const overIndex = sections.findIndex((section) => section.id === id);
+    const from = sections.findIndex((section) => section.id === payload.id);
+    if (overIndex >= 0 && from >= 0) editor.moveSectionTo(payload.id, landingIndex(from, overIndex, side));
+    setOver(null);
+    endDrag();
+  };
 
   return (
     <div className="st-palette">
@@ -81,6 +112,8 @@ export function Palette({ editor }: { editor: LayoutEditor }) {
             aria-label="Search elements"
           />
 
+          <p className="st-palette-hint">Drag onto the page, or click to add below the selected section.</p>
+
           {visibleDefs.length === 0 ? (
             <p className="st-empty">No elements match that.</p>
           ) : (
@@ -95,13 +128,19 @@ export function Palette({ editor }: { editor: LayoutEditor }) {
                       key={definition.type}
                       type="button"
                       className="st-el"
-                      title={definition.description}
+                      draggable
+                      title={`${definition.description} Drag onto the page or click to add.`}
                       onClick={() => editor.addSection(definition.type, editor.selectedId)}
+                      onDragStart={(event) => beginDrag(event, { kind: "new", type: definition.type })}
+                      onDragEnd={endDrag}
                     >
                       <span className="st-el-glyph" aria-hidden="true">
                         {definition.glyph}
                       </span>
                       <span className="st-el-label">{definition.label}</span>
+                      <span className="st-el-grip" aria-hidden="true">
+                        ⠿
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -117,12 +156,31 @@ export function Palette({ editor }: { editor: LayoutEditor }) {
             <ol className="st-outline">
               {sections.map((section, index) => {
                 const label = LABELS.get(section.type) ?? section.type;
+                const side = over && over.id === section.id ? over.side : null;
                 return (
                   <li
                     key={section.id}
-                    className="st-outline-row"
+                    className={`st-outline-row${side ? ` is-drop-${side}` : ""}`}
                     data-current={section.id === editor.selectedId ? "true" : undefined}
+                    onDragOver={(event) => rowOver(section.id, event)}
+                    onDragLeave={(event) => rowLeave(section.id, event)}
+                    onDrop={(event) => rowDrop(section.id, event)}
                   >
+                    <span
+                      className="st-outline-grip"
+                      role="button"
+                      tabIndex={-1}
+                      draggable
+                      aria-label={`Drag ${label} to reorder`}
+                      title="Drag to reorder"
+                      onDragStart={(event) => beginDrag(event, { kind: "move", id: section.id })}
+                      onDragEnd={() => {
+                        setOver(null);
+                        endDrag();
+                      }}
+                    >
+                      ⠿
+                    </span>
                     <button
                       type="button"
                       className="st-outline-pick"
