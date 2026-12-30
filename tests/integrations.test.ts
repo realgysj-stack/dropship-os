@@ -77,11 +77,12 @@ describe("secret encryption", () => {
   it("returns null for tampered or foreign ciphertext instead of throwing", () => {
     const cipher = encryptSecret("whsec_abcdef123456", KEY);
     const parts = cipher.split(".");
-    // Flip a character well inside the ciphertext body. Rewriting the trailing base64 characters
-    // can decode to identical bytes, which made this assertion pass or fail at random.
-    const body = parts[3];
-    const flipped = `${body.slice(0, 2)}${body[2] === "A" ? "B" : "A"}${body.slice(3)}`;
-    const tampered = [parts[0], parts[1], parts[2], flipped].join(".");
+    // Flip a real bit in the ciphertext bytes. Editing the hex text directly is not reliable:
+    // hex decodes case-insensitively, so swapping "a" for "A" leaves the byte untouched and the
+    // assertion passed or failed depending on which letter happened to land there.
+    const body = Buffer.from(parts[3], "hex");
+    body[0] ^= 0x01;
+    const tampered = [parts[0], parts[1], parts[2], body.toString("hex")].join(".");
     expect(decryptSecret(tampered, KEY)).toBeNull();
     expect(decryptSecret(cipher, Buffer.alloc(32, 9))).toBeNull();
     expect(decryptSecret("not-a-ciphertext", KEY)).toBeNull();
