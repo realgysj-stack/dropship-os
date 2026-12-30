@@ -66,6 +66,14 @@ export function ShopPage({ slug }: { slug: string }) {
       (section) => section.visible && ["featured", "catalogue", "categories"].includes(section.type),
     ),
   );
+  // When channel-specific shelves exist, load both channels once and let each section filter.
+  const hasChannelShelves = Boolean(
+    layout?.sections.some(
+      (section) => section.visible && ["featured", "catalogue"].includes(section.type)
+        && (section.props.channel === "merch" || section.props.channel === "dropshipping"),
+    ),
+  );
+  const catalogueChannel = hasChannelShelves ? undefined : channel;
 
   const catalogue = useAsyncData(
     (signal) =>
@@ -73,12 +81,12 @@ export function ShopPage({ slug }: { slug: string }) {
         ? listProducts({
             category: category || undefined,
             sort,
-            channel,
+            channel: catalogueChannel,
             q: debouncedQuery || undefined,
             signal,
           })
         : Promise.resolve(EMPTY_CATALOGUE),
-    [slug, shopIsOpen, needsCatalogue, category, sort, channel, debouncedQuery],
+    [slug, shopIsOpen, needsCatalogue, category, sort, catalogueChannel, debouncedQuery],
   );
 
   const store = profile.data;
@@ -162,7 +170,7 @@ export function ShopPage({ slug }: { slug: string }) {
 
   return (
     <>
-      {layout.chrome.showChannelSwitcher ? (
+      {layout.chrome.showChannelSwitcher && !hasChannelShelves ? (
         <div className="shop-channel-tabs shell" role="tablist" aria-label="Store sections">
           <button
             type="button"
