@@ -123,7 +123,7 @@ function factsBlock(products: AssistantProduct[], store: { name: string; currenc
     `FLAT STANDARD SHIPPING: 6.95 ${store.currency} under the threshold`,
     `SALES TAX AT CHECKOUT: ${settings.taxRate}%`,
     `DELIVERY: US 3-5 business days, UK/EU 4-8, rest of world 6-12. Tracking emailed on dispatch.`,
-    `RETURNS: unused items in original packaging within 30 days; opened personal care and final-sale excluded; prepaid label within one business day of emailing support.`,
+    `RETURNS: unused items in original packaging within 30 days; opened personal care and final-sale excluded; refunds to the original payment method within 3-5 business days of the carrier scanning the return; prepaid label within one business day of emailing support.`,
     `DISCOUNTS: codes are entered in the cart or at checkout; the cart reports expired, minimum-spend and fully-redeemed codes.`,
     `ORDER TRACKING: the Track order page needs the order number (NW-…) plus the checkout email.`,
     `CATALOGUE (title | price | stock | rating | category):`,

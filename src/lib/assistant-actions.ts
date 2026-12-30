@@ -52,8 +52,23 @@ function normaliseMessage(message: string): string {
 /** The verbs that can ask for an add. Deliberately narrow: "empty", "remove", "clear" are not here. */
 const ADD_VERB = /\b(?:add|put|drop|throw|stick|toss|place)\b/;
 
+/**
+ * "Can I get an item to my cart" is an add, but "how do I get to my cart" is navigation. Only the
+ * shape that names a thing to get counts; the bare verb was turning cart questions into failed adds.
+ */
+const GET_ITEM = /\b(?:can|could|may)\s+i\s+get\s+(?:an?\s+)?(?:item|product|something|anything)\b/;
+
 /** A cart or basket named as the destination of an add. */
 const CART_DESTINATION = /\b(?:to|in|into|on)\s+(?:my|the|your|a|our)?\s*(?:cart|basket)\b/;
+
+/**
+ * "add all of them", "add both to my cart", "put everything in my basket" — a collective object
+ * means every product the conversation has in play, not one of them.
+ */
+const ADD_ALL =
+  /\b(?:add|put|drop|throw|stick|toss|place)\b[^.]*\b(?:all|both|everything)\b|\b(?:all|both)\s+of\s+(?:them|those|these)\b/;
+/** "that's all", "that is all I need" - a sign-off that must never be read as "add everything". */
+const THATS_ALL = /\b(?:that'?s|that is|this is)\s+all\b/;
 
 /** "add it", "add that", "add this one" — a pronoun object needs no destination to be an add. */
 const PRONOUN_ADD = /\b(?:add|put)\s+(?:it|that|this|them|those|these)\b/;
@@ -147,6 +162,10 @@ export function detectCartAddRequest(message: string): boolean {
 
   if (PRONOUN_ADD.test(normalised)) return true;
   if (ORDINAL_ADD.test(normalised) || INTENT_ORDINAL.test(normalised)) return true;
+  if (GET_ITEM.test(normalised)) return true;
+  // A collective object ("add all of them") is an add without needing a cart destination. "that's
+  // all" is a sign-off, not an object, so it never counts.
+  if (ADD_ALL.test(normalised) && !THATS_ALL.test(normalised)) return true;
   if (ONE_ADD.test(normalised)) return true;
 
   // An add verb aimed at the cart is an add request whether or not it carries its own object;
@@ -458,6 +477,13 @@ function joinTitles(titles: string[]): string {
   return `${titles.slice(0, -1).join(", ")} or ${titles[titles.length - 1]}`;
 }
 
+/** "A", "A and B", "A, B and C" — for a sentence about what was added, not a choice. */
+function joinAnd(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 function askWhichProduct(titles: string[]): AssistantReply {
   return actionReply({
     reply: `I'm not sure which one you mean — did you mean ${joinTitles(titles)}? Tell me the product name and I'll add it.`,
@@ -566,6 +592,56 @@ export async function runCartAction(input: CartActionInput): Promise<AssistantRe
     recentTranscript(input.conversationId, token || null, input.store.id),
     shownIds,
   );
+
+  // A collective object ("all of them") is an instruction for every product in play. Each add goes
+  // through the same tool as a single add, so stock caps and pricing stay the server's answer.
+  if (ADD_ALL.test(normalised) && !THATS_ALL.test(normalised)) {
+    const targets = recent.slice(0, MAX_RECENT);
+    if (targets.length === 0) return askWhatToAdd();
+    if (!token) return missingCart(targets[0]);
+
+    const added: string[] = [];
+    const refused: string[] = [];
+    let cart: Cart | null = null;
+    for (const product of targets) {
+      const result = await executeTool(
+        "add_to_cart",
+        { productId: product.id, qty: 1 },
+        {
+          cartToken: token,
+          storeSlug: input.store.slug,
+          conversationId: input.conversationId ?? null,
+          idempotencyKey: input.idempotencyKey
+            ? `${input.idempotencyKey}:${product.id}`
+            : null,
+        },
+      );
+      if (!result.ok) {
+        refused.push(product.title);
+        continue;
+      }
+      const data = result.data as { cart?: unknown };
+      if (isCart(data.cart)) cart = data.cart;
+      added.push(product.title);
+    }
+
+    if (added.length === 0) {
+      return addFailed("I couldn't add any of those to your cart just now.");
+    }
+    const sentence =
+      added.length === 1
+        ? `Added ${added[0]} to your cart.`
+        : `Added ${joinAnd(added)} to your cart.`;
+    const tail =
+      refused.length === 0
+        ? ""
+        : ` I couldn't add ${joinAnd(refused)} — open the product page to see why.`;
+    return actionReply({
+      reply: `${sentence}${tail}`,
+      ...(cart ? { cart } : {}),
+      actions: [VIEW_CART],
+    });
+  }
 
   // An add with no object of its own can only be answered from what the conversation just
   // established. It names the product back, asks which one, or asks what to add — it never writes

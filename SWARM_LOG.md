@@ -303,3 +303,52 @@ No agent was given write access, and no test or build was weakened.
   typecheck and the build. Several agents flagged this; adding Vitest to `web/` is the obvious next step.
 - Rate limiting is in-process, so it resets on restart and does not coordinate across instances.
 - Payment capture for the licence fee is recorded, not charged: no processor is called in this deployment.
+
+## Wave 5 — storefront assistant conversational audit
+
+Baseline for this wave: `npx vitest run` 42 files / 656 tests pass, root and `web/` typecheck clean, both builds green.
+Probed the ceiling again in doubling batches: 8 → 16 → 32 started, and the batch stopped at 50 with
+"this task already has 50 running agents". **LIMIT = 50 concurrent**, unchanged from wave 4. 50 read-only
+agents were launched over the assistant stack (`assistant.ts`, `assistant-actions.ts`, `dialogue.ts`,
+`nlg.ts`, `assistant-tools.ts`, `assistant-planner.ts`, `assistant-conversations.ts`,
+`assistant-model.ts`, `src/app/api/assistant/route.ts` and the `web/` assistant client), each against the
+same file:line + reproduction + expected vs actual evidence bar. Every fix below was reproduced first.
+
+### Proven defects found and fixed
+
+| defect | file | fix |
+| --- | --- | --- |
+| "pick the bottle and add to my cart" was answered with a cart description instead of an add | `src/lib/assistant-actions.ts` | add-verb detection widened, object resolution reaches the shown product |
+| "add all of them to my cart" added only one product (or none when no cart was named) | `src/lib/assistant-actions.ts` | collective add branch adds every recent product through the same tool; detected without a cart destination |
+| "add the first one to my cart, that's all I need" added all three shown products | `src/lib/assistant-actions.ts` | `that's all` is a sign-off, never a collective object |
+| "how do I get to my cart" was answered as a failed add ("I couldn't tell which product you meant") | `src/lib/assistant-actions.ts` | `get` removed from the add verbs; only "can I get an item to my cart" shapes count |
+| "is this a real person" was answered with a human-handoff script; "are you an ai" searched for "ai"; "is this a bot" got a capability blurb | `src/lib/assistant.ts` | identity pattern covers bot/robot/human/ai/real person and talking-to-a-bot phrasings |
+| identity replies opened with "Happy to help with that." as if a task had preceded the question | `src/lib/assistant.ts` | direct answer, no canned opener |
+| "hi where's my refund", "hey empty my cart" were answered with the greeting blurb | `src/lib/assistant.ts` | a greeting only wins when it is the whole message |
+| "thanks, where is my order", "thanks, i need a refund" were acknowledged and the request dropped | `src/lib/assistant.ts` | a thank-you only wins when it is the whole message |
+| "i need a fitness tracking watch" was answered with the order-tracking script | `src/lib/assistant.ts` | tracking requires real order wording; bare "track"/"tracking" no longer match |
+| "can I get a refund for my order" was answered with the order-tracking script | `src/lib/assistant.ts` | returns tested before tracking |
+| "compare the price of X and Y" returned one product's price | `src/lib/assistant.ts` | a comparison is tested before the price intent |
+| "how long does a refund take" omitted the published 3-5 business day refund timing | `src/lib/assistant.ts`, `src/lib/assistant-model.ts` | refund timing included in the returns answer and the model facts |
+| "email support" (an offered suggestion chip) dead-ended in a failed product search | `src/lib/assistant.ts` | support phrasings route to the handoff |
+| merchant replies ended with the same next step twice and "Open the Open a shop page" | `src/lib/merchant-info.ts` | grammatical single next step |
+| "please don't remove it" and "ok, what about shipping?" executed the pending cart action | `src/lib/assistant-planner.ts` | consent must be the whole reply, not a prefix |
+
+### Limitations this wave did not remove
+
+Reported with reproductions but not fixed in this wave, listed so they are not lost:
+
+- Cart quantity words are not parsed ("add two of the bottle", "put two bottles in my cart" add one, or ask which product).
+- "I want the bag" is not read as a purchase intent; "add both to my cart" with three products shown adds three.
+- Comparative references dead-end when nothing is "shown" as a card: "which is cheaper?" after a single product, "compare those two", "the cheaper one" with no cards.
+- "which is cheaper?" after three products compares only the first two and can call the wrong one cheapest.
+- Sale-price questions ("is the X on sale?") are answered with the coupon-code blurb instead of the product's real sale price.
+- Merchandise complaints ("this arrived broken", "my delivery arrived damaged") are answered as catalogue misses or with the shipping fee schedule, not with the returns/handoff path.
+- "how are you", "how are you doing" get the capability blurb; there is no smalltalk route in the deterministic engine.
+- "what should i buy", "what's good" are not recommendation cues; bare "top" in the recommend pattern hijacks "looking for a top".
+- Garbled or typo'd queries ("hhel", "headphonez") get no "did you mean" and repeat the same template; "under $1,000" parses as a $1.00 ceiling; "under 40 pounds" silently becomes dollars.
+- `add_to_cart` idempotency keys do not include the arguments, so a second distinct add in one planner round or on a repeated turn can replay the first result and report a false success.
+- A first-time shopper's conversation is dropped on the turn after their first add, because the conversation was stored with a null cart token and is never rebound.
+- The planner never emits a handoff object, so a model-configured deployment loses the structured escalation card.
+- The storefront client sends up to 40 history turns while the route rejects bodies over 8 KB, so long conversations can 413 permanently.
+- The storefront (`web/`) still has no test runner; assistant-client behaviour is covered only by typecheck and build.

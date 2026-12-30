@@ -722,8 +722,12 @@ function buildReply(input: {
 
 /* ----------------------------- conversation state -------------------------- */
 
+/**
+ * Consent has to be the whole reply. A prefix match treated "ok, what about shipping?" and
+ * "please don't remove it" as agreement and executed the pending cart action.
+ */
 function affirmative(message: string): boolean {
-  return /^(?:yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it|confirm|absolutely|that's right|sounds good)\b/i.test(
+  return /^(?:yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it|confirm|absolutely|that's right|sounds good)(?:[\s,]+(?:please|then|do it|go ahead))*[\s.!]*$/i.test(
     message.trim(),
   );
 }

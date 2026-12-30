@@ -261,9 +261,29 @@ function clampMessage(message: string): string {
 }
 
 const GREETING = /^(hi|hiya|hello|hey|yo|good (?:morning|afternoon|evening))\b/;
+/**
+ * The greeting peeled off the front of a message, so a greeting plus a real request can still be
+ * read as the request. "hi where's my refund" is a returns question, not a reason to recite the
+ * welcome blurb, and "hey empty my cart" is a cart request.
+ */
+const GREETING_PREFIX = /^(?:hi|hiya|hello|hey|yo|good (?:morning|afternoon|evening))\b[\s,.!]*/;
+/** What is left of a message that is only a greeting, e.g. "hi there", "hey again", "hello all". */
+const GREETING_ONLY_REMAINDER =
+  /^(?:there|again|everyone|everybody|all|folks|guys|team|you|y'all|how are you|how's it going|how are things)?[\s.!]*$/;
 const THANKS = /\b(thanks|thank you|thx|cheers|appreciate it)\b/;
+/** The thanks peeled off the front, so "thanks, where is my order" can still be read as a request. */
+const THANKS_PREFIX = /^(?:thanks|thank you|thx|cheers|appreciate it)\b[\s,.!]*/;
+/** What is left of a message that is only a thank-you, e.g. "thanks so much", "cheers for that". */
+const THANKS_ONLY_REMAINDER =
+  /^(?:(?:so|very|really) much|a lot|again|so|very|much|for that|for your help|for all your help|for all the help|that helps|that helped|that's great|that is great|that works|buddy|team|then)?[\s.!]*$/;
 const CART = /\b(cart|basket)\b/;
-const ORDER_TRACKING = /\b(track|tracking|tracked|shipment|where(?:'s| is| are)? my (?:order|parcel|package)|order status|my order|order number)\b/;
+/**
+ * Tracking only when the words point at an order. Bare "track"/"tracking" used to match, which read
+ * "I need a fitness tracking watch" as an order-tracking question and answered it with the tracking
+ * script instead of the catalogue.
+ */
+const ORDER_TRACKING =
+  /\b(?:track(?:ing)?\s+(?:my|the|your|an|this)?\s*(?:order|parcel|package|delivery)|where(?:'s| is| are)?\s+my\s+(?:order|parcel|package)|order status|order number|tracking number|shipment)\b/;
 const RETURNS = /\b(return|returns|returned|refund|refunds|exchange|send it back|money back)\b/;
 const SHIPPING = /\b(ship|ships|shipping|delivery|deliver|delivered|dispatch|dispatched|postage|arrive|arrives|arrival)\b/;
 const DISCOUNT = /\b(discount|discounts|coupon|coupons|promo|promotion|voucher|code|sale)\b/;
@@ -283,8 +303,16 @@ const RECOMMEND = /\b(best|top|recommend|recommended|recommendation|popular|favo
  */
 const RECOMMEND_COMPARE = /\b(?:which|what)(?: one)?(?:'s| is)? (?:the )?better\b|\bwhich (?:one )?(?:is|would be) (?:the )?best\b|\bwhat(?:'s| is) best for\b|\bbetter for\b/;
 const COMPARE = /\b(compare|comparison|difference between|versus|vs\.?)\b/;
-const HUMAN = /\b(human|real person|live agent|speak to someone|talk to someone|support team|complaint|complain|manager)\b/;
-const IDENTITY = /\b(are you (?:a )?(?:bot|robot|human|ai|real)|who are you|what are you)\b/;
+const HUMAN =
+  /\b(human|real person|live agent|speak to someone|talk to someone|support team|email support|contact support|complaint|complain|manager)\b/;
+/**
+ * Questions about what the assistant is, phrased every way a shopper actually asks them. These must
+ * be answered as identity questions rather than handed to the human-handoff branch ("is this a real
+ * person" is a question about the assistant, not a request for a person) or read as a product word
+ * ("are you an ai" used to search for "ai").
+ */
+const IDENTITY =
+  /\b(?:are you (?:a |an )?(?:bot|robot|human|ai|real)|is (?:this|that|it) (?:a |an )?(?:bot|robot|human|ai|real person|person)|am i (?:talking|speaking|chatting) (?:to|with) (?:a |an )?(?:bot|robot|human|ai|person)|who are you|what are you)\b/;
 
 /**
  * Merchant hosting: the person wants to sell here, not buy here, so the answer comes from
@@ -373,8 +401,18 @@ export function detectIntent(message: string): Intent {
   const text = message.toLowerCase().replace(/[\u2019]/g, "'").trim();
   const words = text.split(/\s+/).filter(Boolean).length;
 
-  if (GREETING.test(text) && words <= 4) return "greeting";
-  if (THANKS.test(text) && words <= 6) return "thanks";
+  // A greeting only wins when it is the whole message. A short request that merely opens with one
+  // ("hi where's my refund", "hey empty my cart") is classified as that request instead.
+  if (GREETING.test(text) && words <= 4 && GREETING_ONLY_REMAINDER.test(text.replace(GREETING_PREFIX, "").trim()))
+    return "greeting";
+  // A thank-you only wins when it is the whole message, so "thanks, where is my order" still
+  // reaches the tracking answer instead of being acknowledged and dropped.
+  if (
+    THANKS.test(text) &&
+    words <= 10 &&
+    THANKS_ONLY_REMAINDER.test(text.replace(THANKS_PREFIX, "").trim())
+  )
+    return "thanks";
   if (IDENTITY.test(text)) return "identity";
   if (COMPLAINT.test(text)) return "complaint";
   if (HUMAN.test(text)) return "human";
@@ -385,12 +423,17 @@ export function detectIntent(message: string): Intent {
   if (ORDER_NUMBER.test(message) || (words <= 12 && /\border\b/.test(text) && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(message)))
     return "order_lookup";
   if (CART.test(text)) return "cart";
-  if (ORDER_TRACKING.test(text)) return "order_tracking";
+  // Returns are tested before tracking: "refund for my order" mentions an order but asks for a
+  // refund, and ORDER_TRACKING's bare "my order" alternation would otherwise answer it with the
+  // tracking script.
   if (RETURNS.test(text)) return "returns";
+  if (ORDER_TRACKING.test(text)) return "order_tracking";
   if (SHIPPING.test(text)) return "shipping";
   if (DISCOUNT.test(text)) return "discount";
-  if (PRICE_STOCK.test(text)) return "price_stock";
+  // A comparison is tested before the price intent: "compare the price of X and Y" contains
+  // "price", and answering it with one product's price silently drops the other item.
   if (COMPARE.test(text) && words <= 24) return "compare";
+  if (PRICE_STOCK.test(text)) return "price_stock";
   if (RECOMMEND.test(text) || RECOMMEND_COMPARE.test(text)) return "recommend";
   return "search";
 }
@@ -1634,7 +1677,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
 
   if (intent === "identity") {
     return empty(
-      `${openingSentence("answer", "identity", input.history)} I'm ${storeName}'s shopping assistant. I answer from this store's own catalogue and policies — I can't browse the wider web, and I won't guess at a price or a delivery date I don't have. For anything I can't resolve, ${settings.supportEmail} reaches a person.`,
+      `I'm not a person — I'm an automated assistant for ${storeName}. I answer from this store's own catalogue and policies, so I can check prices, stock, shipping and orders, but I can't browse the wider web or guess at a detail I don't have. If you'd rather talk to someone, ${settings.supportEmail} reaches a person.`,
       suggestionsFor("What can you do?", "Shipping details", "Returns policy"),
       { handoff: { email: settings.supportEmail, subject: "Question from the shop assistant" }, actions: SUPPORT_ACTIONS(settings.supportEmail) },
     );
@@ -1662,7 +1705,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
 
   if (intent === "returns") {
     return empty(
-      `${policyParagraph("returns", ["The window", "Exceptions", "How to start"])} You can reach us at ${settings.supportEmail}.`,
+      `${policyParagraph("returns", ["The window", "Refund timing", "How to start", "Exceptions"])} You can reach us at ${settings.supportEmail}.`,
       suggestionsFor("Shipping times", "What's in my cart", "Best rated products"),
       {
         actions: [actionsLink("Read the returns policy", "/policies/returns")],

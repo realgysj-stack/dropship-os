@@ -52,7 +52,7 @@ export function getMerchantAnswer(topic: string): MerchantAnswer | null {
           "The shop address is made from the shop name, so there is no separate address to choose or configure during sign-up.",
         ],
         available: true,
-        nextStep: supportStep("Open the Open a shop page in the storefront to start; if anything blocks you, ask support."),
+        nextStep: supportStep("Start on the Open a shop page in the storefront to start; if anything blocks you, ask support."),
       };
     case "fees":
       return {
