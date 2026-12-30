@@ -5,6 +5,7 @@ import type { Product, PublicStore, StoreLayout } from "../lib/types";
 import { Canvas, type DeviceWidth } from "../components/studio/Canvas";
 import { Inspector } from "../components/studio/Inspector";
 import { Palette } from "../components/studio/Palette";
+import { BuildLab } from "../components/studio/BuildLab";
 import { useLayoutEditor } from "../components/studio/use-layout-editor";
 import { SECTION_BY_TYPE } from "../components/studio/section-catalogue";
 
@@ -308,8 +309,9 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
       ) : null}
 
       <div className="st-body">
-        <aside className="st-left" aria-label="Elements and page order">
+        <aside className="st-left" aria-label="Elements, page order and advanced tools">
           <Palette editor={editor} />
+          <BuildLab editor={editor} />
         </aside>
 
         <main className="st-stage">
