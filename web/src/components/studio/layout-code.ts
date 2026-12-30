@@ -4,7 +4,7 @@ import { SECTION_BY_TYPE, type FieldSpec } from "./section-catalogue";
 const MAX_SECTIONS = 24;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
-const DEFAULT_THEME: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable" };
+const DEFAULT_THEME: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable", contentWidth: "standard", sectionSpacing: "balanced", textScale: "normal", contrast: "standard", reduceMotion: false };
 const DEFAULT_CHROME: StorefrontChrome = {
   headerLinks: [],
   footerLinks: [],
@@ -259,6 +259,10 @@ function validateTheme(raw: unknown): { theme?: LayoutTheme; error?: string } {
     font: ["sans", "serif", "mono"],
     radius: ["sharp", "soft", "round"],
     density: ["compact", "comfortable"],
+    contentWidth: ["standard", "wide", "full"],
+    sectionSpacing: ["tight", "balanced", "airy"],
+    textScale: ["normal", "large", "largest"],
+    contrast: ["standard", "high"],
   } as const;
   for (const [key, allowed] of Object.entries(choices)) {
     const candidate = value[key];
@@ -268,7 +272,11 @@ function validateTheme(raw: unknown): { theme?: LayoutTheme; error?: string } {
     }
     (theme as unknown as Record<string, string>)[key] = candidate;
   }
-  const extra = Object.keys(value).find((key) => !["accent", "mode", "font", "radius", "density"].includes(key));
+  if (value.reduceMotion !== undefined) {
+    if (typeof value.reduceMotion !== "boolean") return { error: "theme.reduceMotion must be true or false." };
+    theme.reduceMotion = value.reduceMotion;
+  }
+  const extra = Object.keys(value).find((key) => !["accent", "mode", "font", "radius", "density", "contentWidth", "sectionSpacing", "textScale", "contrast", "reduceMotion"].includes(key));
   if (extra) return { error: `Unknown theme setting: ${extra}.` };
   return { theme };
 }
