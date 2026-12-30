@@ -211,6 +211,7 @@ export type ProductQuery = {
   category?: string;
   sort?: string;
   q?: string;
+  channel?: "merch" | "dropshipping";
   signal?: AbortSignal;
 };
 
@@ -219,6 +220,7 @@ export function listProducts(query: ProductQuery = {}): Promise<ProductListRespo
   if (query.category) params.set("category", query.category);
   if (query.sort) params.set("sort", query.sort);
   if (query.q) params.set("q", query.q);
+  if (query.channel) params.set("channel", query.channel);
   const suffix = params.toString();
   return request<ProductListResponse>(`/api/products${suffix ? `?${suffix}` : ""}`, { signal: query.signal });
 }
@@ -404,6 +406,18 @@ export function getMerchantDashboard(token: string, signal?: AbortSignal): Promi
 
 export function payMerchantLicence(token: string): Promise<{ licence: MerchantLicence }> {
   return request<{ licence: MerchantLicence }>("/api/merchants/licence", { method: "POST", authToken: token });
+}
+
+export function createMerchantProduct(
+  token: string,
+  input: MerchantProductInput,
+): Promise<{ product: { id: number; listingId: number } }> {
+  return request<{ product: { id: number; listingId: number } }>("/api/merchants/products", {
+    method: "POST",
+    body: input,
+    authToken: token,
+    skipStoreHeader: true,
+  });
 }
 
 export function addMerchantListing(token: string, productId: number, priceCents: number): Promise<{ listing: { id: number } }> {
