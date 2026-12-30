@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { LayoutListItem, LayoutPropValue, LayoutSection, LayoutTheme, StoreLayout } from "../../lib/types";
+import type { LayoutListItem, LayoutPropValue, LayoutSection, LayoutTheme, StorefrontChrome, StorefrontChromeLink, StoreLayout } from "../../lib/types";
 import { newSection } from "./section-catalogue";
 
 /**
@@ -35,6 +35,10 @@ export type LayoutEditor = {
   addListItem: (id: string, key: string) => void;
   removeListItem: (id: string, key: string, index: number) => void;
   updateTheme: (patch: Partial<LayoutTheme>) => void;
+  updateChrome: (patch: Partial<StorefrontChrome>) => void;
+  updateChromeLink: (group: "headerLinks" | "footerLinks", index: number, field: keyof StorefrontChromeLink, value: string) => void;
+  addChromeLink: (group: "headerLinks" | "footerLinks") => void;
+  removeChromeLink: (group: "headerLinks" | "footerLinks", index: number) => void;
   replaceLayout: (layout: StoreLayout, options?: { markSaved?: boolean }) => void;
   markSaved: (layout: StoreLayout) => void;
   undo: () => void;
@@ -249,6 +253,46 @@ export function useLayoutEditor(initial: StoreLayout): LayoutEditor {
     [commit],
   );
 
+  const updateChrome = useCallback(
+    (patch: Partial<StorefrontChrome>) => {
+      commit((current) => ({ ...current, chrome: { ...current.chrome, ...patch } }));
+    },
+    [commit],
+  );
+
+  const updateChromeLink = useCallback(
+    (group: "headerLinks" | "footerLinks", index: number, field: keyof StorefrontChromeLink, value: string) => {
+      commit((current) => {
+        const links = current.chrome[group].map((link, position) =>
+          position === index ? { ...link, [field]: value } : link,
+        );
+        return { ...current, chrome: { ...current.chrome, [group]: links } };
+      });
+    },
+    [commit],
+  );
+
+  const addChromeLink = useCallback(
+    (group: "headerLinks" | "footerLinks") => {
+      commit((current) => {
+        if (current.chrome[group].length >= 6) return current;
+        const links = [...current.chrome[group], { label: "New link", href: "#top" }];
+        return { ...current, chrome: { ...current.chrome, [group]: links } };
+      });
+    },
+    [commit],
+  );
+
+  const removeChromeLink = useCallback(
+    (group: "headerLinks" | "footerLinks", index: number) => {
+      commit((current) => {
+        const links = current.chrome[group].filter((_, position) => position !== index);
+        return { ...current, chrome: { ...current.chrome, [group]: links } };
+      });
+    },
+    [commit],
+  );
+
   const replaceLayout = useCallback(
     (next: StoreLayout, options?: { markSaved?: boolean }) => {
       commit(() => clone(next));
@@ -323,6 +367,10 @@ export function useLayoutEditor(initial: StoreLayout): LayoutEditor {
     addListItem,
     removeListItem,
     updateTheme,
+    updateChrome,
+    updateChromeLink,
+    addChromeLink,
+    removeChromeLink,
     replaceLayout,
     markSaved,
     undo,
