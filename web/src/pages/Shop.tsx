@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "../router";
 import { getStoreLayout, getStoreProfile, listProducts } from "../lib/api";
-import { BRAND_NAME } from "../lib/brand";
 import { useAsyncData } from "../lib/use-async-data";
 import { StorefrontRenderer } from "../components/storefront/StorefrontRenderer";
 import type { CatalogueControls } from "../components/storefront/contract";
