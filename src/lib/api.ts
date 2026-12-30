@@ -13,7 +13,7 @@ export const CORS_ORIGIN = process.env.STOREFRONT_ORIGIN ?? "https://realgysj-st
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": CORS_ORIGIN,
-  "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Cart-Token, X-Store-Slug",
   "Access-Control-Max-Age": "600",
   Vary: "Origin",
