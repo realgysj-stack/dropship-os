@@ -80,12 +80,15 @@ export type ProductQuery = {
   sort?: "featured" | "price-asc" | "price-desc" | "rating" | "newest";
   limit?: number;
   includeDraft?: boolean;
+  channel?: "merch" | "dropshipping";
 };
 
 export function listProducts(query: ProductQuery = {}): Product[] {
   const clauses: string[] = [];
   const params: unknown[] = [];
   clauses.push("p.owner_store_id IS NULL");
+  if (query.channel === "merch") clauses.push("p.supplier_id IS NULL");
+  if (query.channel === "dropshipping") clauses.push("p.supplier_id IS NOT NULL");
   if (!query.includeDraft) clauses.push("p.status = 'active'");
   if (query.category && query.category !== "All") {
     clauses.push("LOWER(p.category) = LOWER(?)");
