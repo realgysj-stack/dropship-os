@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { SCHEMA_SQL } from "./schema";
 import { migrate, seedDemoStores } from "./migrations";
@@ -8,6 +9,14 @@ import { seed } from "./seed";
 type GlobalWithDb = typeof globalThis & { __dropshipDb?: Database.Database };
 
 export function resolveDbPath(): string {
+  // A production build must never write the runtime database. Static analysis during
+  // `next build` can open the database, and a file left behind in the app directory ships
+  // with the deploy: every boot then finds a database already present, skips the MongoDB
+  // restore, and seeds fresh demo data over the merchant's real one. Building against a
+  // throwaway path keeps the deploy free of a stray database file.
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    return path.join(os.tmpdir(), `dropship-build-${process.pid}.db`);
+  }
   const configured = process.env.DATABASE_PATH?.trim();
   if (configured) return path.isAbsolute(configured) ? configured : `${process.cwd()}/${configured}`;
   return `${process.cwd()}/data/dropship.db`;

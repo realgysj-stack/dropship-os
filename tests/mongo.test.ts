@@ -3,13 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import Database from "better-sqlite3";
 import type { SnapshotMeta } from "@/lib/mongo/snapshot";
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dropship-mongo-"));
 process.env.DATABASE_PATH = path.join(tmpDir, "mongo.db");
 
 const { describeMongoConfig, mongoConfig, DEFAULT_MONGO_DATABASE } = await import("@/lib/mongo/config");
-const { isSqliteFile, restoreSnapshot, takeSnapshot, KEEP_SNAPSHOTS } = await import("@/lib/mongo/snapshot");
+const { isSqliteFile, localDatabaseHasMerchantData, restoreSnapshot, takeSnapshot, KEEP_SNAPSHOTS } = await import("@/lib/mongo/snapshot");
 const { db, resolveDbPath } = await import("@/lib/db");
 
 /**
@@ -118,10 +119,36 @@ describe("database snapshots", () => {
     expect(markers()).not.toContain("after-snapshot");
   });
 
-  it("never overwrites an existing database on boot", async () => {
+  it("restores the snapshot over a local database that holds no merchant data", async () => {
     const store = memoryStore();
+    marker("before-snapshot");
+    expect((await takeSnapshot(store, "manual")).status).toBe("stored");
+    marker("after-snapshot");
     const result = await restoreSnapshot(store, { onlyIfEmpty: true });
-    expect(result).toEqual({ status: "skipped", reason: "A local database already exists" });
+    expect(result.status).toBe("restored");
+    expect(markers()).toContain("before-snapshot");
+    expect(markers()).not.toContain("after-snapshot");
+  });
+
+  it("treats a database with no merchant accounts as disposable", () => {
+    const file = path.join(tmpDir, "seed-only.db");
+    fs.rmSync(file, { force: true });
+    const database = new Database(file);
+    database.exec("CREATE TABLE merchant_accounts (id INTEGER PRIMARY KEY, email TEXT)");
+    database.close();
+    expect(localDatabaseHasMerchantData(file)).toBe(false);
+    fs.rmSync(file, { force: true });
+  });
+
+  it("treats a database that holds merchant accounts as real data", () => {
+    const file = path.join(tmpDir, "merchant-data.db");
+    fs.rmSync(file, { force: true });
+    const database = new Database(file);
+    database.exec("CREATE TABLE merchant_accounts (id INTEGER PRIMARY KEY, email TEXT)");
+    database.prepare("INSERT INTO merchant_accounts (email) VALUES (?)").run("owner@example.com");
+    database.close();
+    expect(localDatabaseHasMerchantData(file)).toBe(true);
+    fs.rmSync(file, { force: true });
   });
 
   it("says so when MongoDB has no snapshot", async () => {

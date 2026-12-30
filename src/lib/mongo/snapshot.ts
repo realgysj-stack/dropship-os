@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import Database from "better-sqlite3";
 import { closeDb, db, resolveDbPath } from "../db";
 
 /**
@@ -53,6 +54,31 @@ export function isSqliteFile(data: Buffer): boolean {
 }
 
 /**
+ * Whether a database file on disk holds a merchant's own data.
+ *
+ * A file that exists but has no merchant accounts is a build artifact or a freshly seeded
+ * container, not the merchant's shop: restoring the durable snapshot over it loses nothing
+ * and is the whole point of keeping one. Only a database with real merchants is left alone.
+ * Anything that cannot be read is treated as real data so a snapshot never overwrites it.
+ */
+export function localDatabaseHasMerchantData(file: string): boolean {
+  let database: Database.Database | undefined;
+  try {
+    database = new Database(file, { fileMustExist: true });
+    const row = database.prepare("SELECT COUNT(*) AS count FROM merchant_accounts").get() as { count?: number } | undefined;
+    return (row?.count ?? 0) > 0;
+  } catch {
+    return true;
+  } finally {
+    try {
+      database?.close();
+    } catch {
+      // A failed close must not change the answer.
+    }
+  }
+}
+
+/**
  * Copy the live database to a temporary file and upload it.
  *
  * `db().backup` is SQLite's own online backup, so the copy is consistent even while
@@ -99,7 +125,9 @@ export async function restoreSnapshot(
   const file = resolveDbPath();
 
   if (options.onlyIfEmpty && fs.existsSync(file) && fs.statSync(file).size > 0) {
-    return { status: "skipped", reason: "A local database already exists" };
+    if (localDatabaseHasMerchantData(file)) {
+      return { status: "skipped", reason: "A local database already exists" };
+    }
   }
 
   let meta: SnapshotMeta | null = null;
