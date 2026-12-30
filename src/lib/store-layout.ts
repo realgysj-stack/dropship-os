@@ -46,7 +46,9 @@ export type StorefrontChrome = {
   headerLinks: StorefrontChromeLink[];
   footerLinks: StorefrontChromeLink[];
   footerNote: string;
+  showStoreName: boolean;
   showCart: boolean;
+  showChannelSwitcher: boolean;
 };
 
 export type StoreLayout = {
@@ -60,7 +62,9 @@ export const DEFAULT_STOREFRONT_CHROME: StorefrontChrome = {
   headerLinks: [],
   footerLinks: [],
   footerNote: "",
-  showCart: true,
+  showStoreName: false,
+  showCart: false,
+  showChannelSwitcher: false,
 };
 
 /* ------------------------------- prop schema ------------------------------- */
@@ -535,17 +539,35 @@ function validateStorefrontChrome(raw: unknown, issues: Issues): StorefrontChrom
     "chrome.footerNote",
     issues,
   );
+  // Old layouts used showCart=true as a platform default. If showStoreName is absent,
+  // this is a legacy document: migrate its implicit header/cart off rather than treating the
+  // old platform default as a merchant choice.
+  const legacyChrome = raw.showStoreName === undefined;
+  const showStoreNameValue = validateProp(
+    { kind: "bool" },
+    legacyChrome ? false : raw.showStoreName,
+    "chrome.showStoreName",
+    issues,
+  );
   const showCartValue = validateProp(
     { kind: "bool" },
-    raw.showCart === undefined ? true : raw.showCart,
+    legacyChrome ? false : raw.showCart === undefined ? false : raw.showCart,
     "chrome.showCart",
+    issues,
+  );
+  const showChannelSwitcherValue = validateProp(
+    { kind: "bool" },
+    raw.showChannelSwitcher === undefined ? false : raw.showChannelSwitcher,
+    "chrome.showChannelSwitcher",
     issues,
   );
   return {
     headerLinks,
     footerLinks,
     footerNote: typeof footerNoteValue === "string" ? footerNoteValue : "",
-    showCart: typeof showCartValue === "boolean" ? showCartValue : true,
+    showStoreName: typeof showStoreNameValue === "boolean" ? showStoreNameValue : false,
+    showCart: typeof showCartValue === "boolean" ? showCartValue : false,
+    showChannelSwitcher: typeof showChannelSwitcherValue === "boolean" ? showChannelSwitcherValue : false,
   };
 }
 
