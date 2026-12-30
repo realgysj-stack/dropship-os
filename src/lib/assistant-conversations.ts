@@ -146,9 +146,21 @@ function mapRow(row: Row): AssistantConversationState {
   };
 }
 
-/** Delete conversations whose 24-hour window has closed. Safe to call at any time. */
+// A hard ceiling on stored transcripts, so tokenless turns cannot grow the table without bound
+// even within the 24-hour window.
+const MAX_STORED_CONVERSATIONS = 20000;
+
+/** Delete conversations whose 24-hour window has closed, then trim to the newest rows. */
 export function purgeExpiredConversations(): void {
-  db().prepare("DELETE FROM assistant_conversations WHERE expires_at <= datetime('now')").run();
+  const database = db();
+  database.prepare("DELETE FROM assistant_conversations WHERE expires_at <= datetime('now')").run();
+  database
+    .prepare(
+      `DELETE FROM assistant_conversations WHERE id NOT IN (
+         SELECT id FROM assistant_conversations ORDER BY created_at DESC, rowid DESC LIMIT ?
+       )`,
+    )
+    .run(MAX_STORED_CONVERSATIONS);
 }
 
 function insertFresh(cartToken: string | null, storeId: number | null): AssistantConversationState {

@@ -40,7 +40,10 @@ export async function POST(request: Request): Promise<Response> {
     const entry = addKnowledge(body as Record<string, unknown>);
     return Response.json({ entry }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "That entry could not be saved.";
+    // Only a short, human-written validation message is echoed; anything else could name
+    // internals such as file paths or SQL.
+    const raw = error instanceof Error ? error.message : "";
+    const message = raw && raw.length <= 200 && !/[\n\/\\]/.test(raw) ? raw : "That entry could not be saved.";
     return Response.json({ error: message.slice(0, 200) }, { status: 400 });
   }
 }
