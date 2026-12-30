@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "../router";
+import { useNavigate, useSearchParams } from "../router";
 import { getStoreLayout, getStoreProfile, listProducts } from "../lib/api";
 import { BRAND_NAME } from "../lib/brand";
 import { useAsyncData } from "../lib/use-async-data";
 import { StorefrontRenderer } from "../components/storefront/StorefrontRenderer";
 import type { CatalogueControls } from "../components/storefront/contract";
 import type { StoreLayout } from "../lib/types";
-import { ProductGridSkeleton, Skeleton } from "../components/ui";
+
 
 const SORTS = [
   { value: "featured", label: "Featured" },
@@ -53,10 +53,24 @@ export function ShopPage({ slug }: { slug: string }) {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const shopIsOpen = profile.status !== "error";
+  const shopIsOpen = profile.status === "ready";
+
+  // Load the merchant's page before touching the catalogue. A store with no product section
+  // should not make hidden catalogue requests or render a platform placeholder.
+  const savedLayout = useAsyncData<StoreLayout | null>(
+    (signal) => (shopIsOpen ? getStoreLayout(slug, signal) : Promise.resolve(null)),
+    [slug, shopIsOpen],
+  );
+  const layout = savedLayout.data ?? null;
+  const needsCatalogue = Boolean(
+    layout?.sections.some(
+      (section) => section.visible && ["featured", "catalogue", "categories"].includes(section.type),
+    ),
+  );
+
   const catalogue = useAsyncData(
     (signal) =>
-      shopIsOpen
+      shopIsOpen && needsCatalogue
         ? listProducts({
             category: category || undefined,
             sort,
@@ -65,29 +79,16 @@ export function ShopPage({ slug }: { slug: string }) {
             signal,
           })
         : Promise.resolve(EMPTY_CATALOGUE),
-    [slug, shopIsOpen, category, sort, channel, debouncedQuery],
-  );
-
-  // The merchant's own page. A shop that has never saved one has an empty page, so an empty
-  // section list is a real answer and renders as a blank storefront rather than an error.
-  const savedLayout = useAsyncData<StoreLayout | null>(
-    (signal) => (shopIsOpen ? getStoreLayout(slug, signal) : Promise.resolve(null)),
-    [slug, shopIsOpen],
+    [slug, shopIsOpen, needsCatalogue, category, sort, channel, debouncedQuery],
   );
 
   const store = profile.data;
-  const shopName = store?.name ?? slug;
 
   useEffect(() => {
     if (profile.status === "ready" && profile.data?.name) {
-      document.title = `${profile.data.name} — ${BRAND_NAME}`;
+      document.title = profile.data.name;
     }
   }, [profile.status, profile.data?.name]);
-
-  // The page is the merchant's own document and nothing else. There is no built-in template to
-  // stand in for it: if it cannot be read we say so and offer a retry, rather than quietly
-  // dressing the shop in a page its owner never wrote.
-  const layout = useMemo(() => savedLayout.data ?? null, [savedLayout.data]);
 
   const categories = catalogue.data?.categories ?? [];
   const products = catalogue.data?.products ?? [];
@@ -156,102 +157,36 @@ export function ShopPage({ slug }: { slug: string }) {
     onRetry: catalogue.reload,
   };
 
-  if (profile.status !== "error" && (!store || (savedLayout.status === "loading" && !savedLayout.data))) {
-    return (
-      <div className="page shop-page">
-        <section className="shop-hero">
-          <div className="shell shop-hero-inner">
-            <p className="eyebrow">Shop</p>
-            <Skeleton className="skeleton-title shop-hero-name-skeleton" />
-          </div>
-        </section>
-        <section className="section section-tight">
-          <div className="shell">
-            <ProductGridSkeleton count={4} note="Loading items" />
-          </div>
-        </section>
-      </div>
-    );
-  }
-
-  if (profile.status === "error" || !store) {
-    return (
-      <div className="page shop-page">
-        <section className="shop-hero">
-          <div className="shell shop-hero-inner">
-            <div className="shop-hero-missing">
-              <p className="eyebrow">Shop not found</p>
-              <h1 className="shop-hero-name">{slug}</h1>
-              <p className="shop-hero-tagline">There is no shop at this address, or it has closed its doors.</p>
-              <div className="shop-hero-actions">
-                <Link to="/shops" className="btn btn-solid">
-                  Browse the shops
-                </Link>
-                <button type="button" className="btn btn-quiet" onClick={profile.reload}>
-                  Try again
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
-  if (!layout) {
-    return (
-      <div className="page shop-page">
-        <section className="shop-hero">
-          <div className="shell shop-hero-inner">
-            <div className="shop-hero-missing">
-              <p className="eyebrow">Shop page</p>
-              <h1 className="shop-hero-name">{shopName}</h1>
-              <p className="shop-hero-tagline">
-                We couldn't open this shop's page just now. Nothing is lost — a second try usually opens it.
-              </p>
-              <div className="shop-hero-actions">
-                <button type="button" className="btn btn-solid" onClick={savedLayout.reload}>
-                  Try again
-                </button>
-                <Link to="/shops" className="btn btn-quiet">
-                  Browse the shops
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
-  // A page without a hero has no visible top-level heading, so name the shop for screen readers.
-  const hasHero = layout.sections.some((section) => section.visible && section.type === "hero");
+  // A merchant storefront has no default hero, loading skeleton, error card, brand header,
+  // channel selector or assistant. Until the owner's saved document is available, show nothing.
+  if (profile.status !== "ready" || !store || savedLayout.status !== "ready" || !layout) return null;
 
   return (
-    <div className="page shop-page">
-      {hasHero ? null : <h1 className="sr-only">{shopName}</h1>}
-      <div className="shop-channel-tabs shell" role="tablist" aria-label="Store sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={channel === "merch"}
-          className={`shop-channel-tab${channel === "merch" ? " is-active" : ""}`}
-          onClick={() => onChannel("merch")}
-        >
-          Merch
-          <span>Original designs from {shopName}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={channel === "dropshipping"}
-          className={`shop-channel-tab${channel === "dropshipping" ? " is-active" : ""}`}
-          onClick={() => onChannel("dropshipping")}
-        >
-          Shop
-          <span>Curated products shipped by suppliers</span>
-        </button>
-      </div>
+    <>
+      {layout.chrome.showChannelSwitcher ? (
+        <div className="shop-channel-tabs shell" role="tablist" aria-label="Store sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={channel === "merch"}
+            className={`shop-channel-tab${channel === "merch" ? " is-active" : ""}`}
+            onClick={() => onChannel("merch")}
+          >
+            Merch
+            <span>Original designs from {store.name}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={channel === "dropshipping"}
+            className={`shop-channel-tab${channel === "dropshipping" ? " is-active" : ""}`}
+            onClick={() => onChannel("dropshipping")}
+          >
+            Shop
+            <span>Curated products shipped by suppliers</span>
+          </button>
+        </div>
+      ) : null}
       <StorefrontRenderer
         layout={layout}
         store={store}
@@ -260,6 +195,6 @@ export function ShopPage({ slug }: { slug: string }) {
         mode="live"
         controls={controls}
       />
-    </div>
+    </>
   );
 }
