@@ -2,6 +2,10 @@ import { getSettings, listProducts } from "./queries";
 import { getStoreBySlug } from "./stores";
 import { getIntegrationRecord, resolveCredentials } from "./integrations/store";
 import { getDefinition } from "./integrations/registry";
+import { hasAiConfig, resolveAssistantModel } from "./ai/config";
+import { searchKnowledge } from "./ai/rag";
+import { composeSystemPrompt } from "./ai/prompt";
+import { chatComplete, type ChatMessage } from "./ai/client";
 import type { AssistantProduct, AssistantTurn } from "./assistant";
 
 /**
@@ -878,7 +882,13 @@ export type ModelRequest = {
 /** Ask the configured model for a grounded reply. Returns null on any failure. Never throws. */
 export async function composeModelReply(request: ModelRequest): Promise<string | null> {
   try {
-    const config = modelConfig();
+    // An admin-saved configuration is authoritative, including a deliberate choice of "local",
+    // which must stay local even when an environment key exists. Without one, the legacy
+    // integrations entry and environment variables behave exactly as before.
+    const chosen = hasAiConfig() ? resolveAssistantModel("shop") : null;
+    if (hasAiConfig() && !chosen) return null;
+    const legacy = chosen ? null : modelConfig();
+    const config = chosen ?? legacy;
     if (!config) return null;
 
     if (breakerIsOpen(Date.now())) {
@@ -890,87 +900,53 @@ export async function composeModelReply(request: ModelRequest): Promise<string |
     const transcript = transcriptBlock(request.history);
     const message = redactForProvider((request.message ?? "").trim()).slice(0, MAX_MESSAGE_CHARS);
 
-    const body = {
+    // Retrieval is only consulted for a configured assistant; the legacy path keeps its exact
+    // old prompt so existing deployments see no behaviour change until an admin opts in.
+    const knowledge =
+      chosen && chosen.ragEnabled ? searchKnowledge(message, "shop", chosen.ragTopK) : [];
+    const prompt = chosen
+      ? composeSystemPrompt({
+          role: "shop",
+          base: systemPrompt(),
+          extra: chosen.systemPrompt,
+          rules: chosen.rules,
+          context: knowledge.map((entry) => ({ title: entry.title, body: entry.body })),
+        })
+      : systemPrompt();
+
+    const messages: ChatMessage[] = [
+      ...(transcript ? [{ role: "user" as const, content: transcript }] : []),
+      { role: "user", content: message },
+    ];
+
+    const result = await chatComplete({
+      protocol: chosen?.protocol ?? "openai",
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
       model: config.model,
-      temperature: 0.2,
-      max_tokens: 320,
-      messages: [
-        { role: "system", content: `${systemPrompt()}\n\nFACTS:\n${facts}` },
-        ...(transcript ? [{ role: "user", content: transcript }] : []),
-        { role: "user", content: message },
-      ],
-    };
+      temperature: chosen?.temperature ?? 0.2,
+      maxTokens: chosen?.maxTokens ?? 320,
+      system: `${prompt}\n\nFACTS:\n${facts}`,
+      messages,
+      timeoutMs: TIMEOUT_MS,
+    });
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
-      const response = await fetch(`${config.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}` },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        // Deliberately terse: vendor error bodies can echo the key back into the logs.
-        console.warn("Assistant model request failed", { status: response.status });
-        noteProviderFailure();
-        return null;
-      }
-
-      const payload = (await response.json()) as {
-        choices?: {
-          message?: { content?: unknown; refusal?: unknown } | null;
-          refusal?: unknown;
-          finish_reason?: unknown;
-        }[];
-      };
-      const choice = payload.choices?.[0];
-      if (!choice || typeof choice !== "object") {
-        console.warn("Assistant model response unusable", { reason: "no_choice" });
-        noteProviderFailure();
-        return null;
-      }
-      // A truncated answer cannot be trusted to be complete or grounded.
-      if (choice.finish_reason === "length") {
-        console.warn("Assistant model response truncated", { reason: "length" });
-        noteProviderFailure();
-        return null;
-      }
-      const choiceMessage = choice.message;
-      if (!choiceMessage || typeof choiceMessage !== "object") {
-        console.warn("Assistant model response unusable", { reason: "no_message" });
-        noteProviderFailure();
-        return null;
-      }
-      const refusal = choiceMessage.refusal ?? (choice as { refusal?: unknown }).refusal;
-      if (typeof refusal === "string" && refusal.trim()) {
-        console.warn("Assistant model refused", { reason: "refusal" });
-        noteProviderFailure();
-        return null;
-      }
-      const raw = choiceMessage.content;
-      if (typeof raw !== "string" || !raw.trim()) {
-        console.warn("Assistant model response unusable", { reason: "content" });
-        noteProviderFailure();
-        return null;
-      }
-
-      const draft = raw.trim().replace(/\s+/g, " ");
-      const titles = (request.products ?? []).flatMap((product) => [product.title, product.slug]);
-      const verdict = validateDraft(draft, facts, titles);
-      if (!verdict.ok) {
-        console.warn("Assistant model draft rejected by grounding check", { reason: verdict.reason ?? "grounding" });
-        return null;
-      }
-      noteProviderSuccess();
-      return draft;
-    } catch (error) {
-      console.warn("Assistant model unavailable", { error: error instanceof Error ? error.name : "unknown" });
+    if (!result.ok) {
+      // Deliberately terse: vendor error bodies can echo the key back into the logs.
+      console.warn("Assistant model request failed", { reason: result.reason, status: result.status });
       noteProviderFailure();
       return null;
-    } finally {
-      clearTimeout(timer);
     }
+
+    const draft = result.text;
+    const titles = (request.products ?? []).flatMap((product) => [product.title, product.slug]);
+    const verdict = validateDraft(draft, facts, titles);
+    if (!verdict.ok) {
+      console.warn("Assistant model draft rejected by grounding check", { reason: verdict.reason ?? "grounding" });
+      return null;
+    }
+    noteProviderSuccess();
+    return draft;
   } catch (error) {
     // Defensive: facts assembly reads the database, and this layer must never throw.
     console.warn("Assistant model unavailable", { error: error instanceof Error ? error.name : "unknown" });

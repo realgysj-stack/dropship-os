@@ -1,0 +1,62 @@
+import { getSessionUser } from "@/lib/auth";
+import { ASSISTANT_ROLES, getPublicAiConfig, updateAssistantConfig, type AssistantRole } from "@/lib/ai/config";
+import { PROVIDERS } from "@/lib/ai/catalog";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Model configuration for the two assistants. Staff only: the session cookie is checked here rather
+ * than in middleware so the check sits beside the write.
+ */
+async function guard(): Promise<Response | null> {
+  const user = await getSessionUser();
+  return user ? null : Response.json({ error: "Sign in to manage assistant models." }, { status: 401 });
+}
+
+function isRole(value: unknown): value is AssistantRole {
+  return typeof value === "string" && (ASSISTANT_ROLES as readonly string[]).includes(value);
+}
+
+export async function GET(): Promise<Response> {
+  const denied = await guard();
+  if (denied) return denied;
+  return Response.json({
+    config: getPublicAiConfig(),
+    providers: PROVIDERS.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      protocol: provider.protocol,
+      baseUrl: provider.baseUrl,
+      envKey: provider.envKey,
+      keyOptional: provider.keyOptional === true,
+      docs: provider.docs,
+      models: provider.models,
+    })),
+  });
+}
+
+export async function PUT(request: Request): Promise<Response> {
+  const denied = await guard();
+  if (denied) return denied;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Send a JSON body." }, { status: 400 });
+  }
+  if (!body || typeof body !== "object") return Response.json({ error: "Send a JSON body." }, { status: 400 });
+  const { role, config } = body as { role?: unknown; config?: unknown };
+  if (!isRole(role)) return Response.json({ error: "Choose the shop or the builder assistant." }, { status: 400 });
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return Response.json({ error: "Send the settings to save." }, { status: 400 });
+  }
+
+  try {
+    updateAssistantConfig(role, config as Record<string, unknown>);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "That configuration could not be saved.";
+    return Response.json({ error: message.slice(0, 200) }, { status: 400 });
+  }
+  return Response.json({ config: getPublicAiConfig() });
+}

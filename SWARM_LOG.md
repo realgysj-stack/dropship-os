@@ -417,3 +417,44 @@ Limitations left in place:
   environment does not have. The Render blueprint is written but has not been deployed from here.
 - Eighteen overlapping intents with about a dozen examples each limit top-1 accuracy. More labelled
   feedback in `assistant_training_samples` is the intended way to improve it.
+
+## Wave 8 — admin-chosen assistant models, prompt rules and retrieval
+
+The two assistants can now be pointed at either a local agent or a model API from the admin panel,
+with a catalogue of real providers, encrypted keys, prompt engineering and retrieval over
+admin-authored reference material. Files: `src/lib/ai/catalog.ts`, `config.ts`, `client.ts`,
+`prompt.ts`, `rag.ts`, `src/lib/builder-assistant.ts`, three admin API routes, the public builder
+route, `/admin/ai`, and `tests/ai-assistants.test.ts`.
+
+Design decisions worth keeping:
+
+- The saved configuration is authoritative, including "local". A shop with an environment key that
+  an admin switches to local stays local, because otherwise the switch would appear to do nothing.
+  With no saved configuration the legacy integrations and `OPENAI_API_KEY` path is byte-identical,
+  which is why the existing grounding tests still pass untouched.
+- Keys are encrypted with the integrations cipher key and returned only as their last four
+  characters. `PUT /api/admin/ai` never echoes a key, and the test route never returns a vendor's
+  error body because those can contain the key.
+- Prompt ordering is the injection defence: fixed behaviour, then shared rules, then owner
+  instructions, then quoted reference material, then non-negotiable owner rules last. Retrieved
+  text is wrapped in explicit delimiters and labelled as evidence rather than instructions.
+- The builder assistant rejects any draft containing a money figure. The licence amount is store
+  configuration, so a model cannot know it, and the only honest answer points at the Open a shop
+  page. Failures fall back to the deterministic merchant answer.
+
+Verified: 706 tests across 46 files, typecheck, the Next build and the storefront build all pass.
+The new suite covers catalogue integrity, encryption round-trip and mode precedence, clamping of
+temperature and token limits, provider switching without carrying a stale base URL, BM25 ranking
+with prefix matching, all three wire protocols against a mocked fetch including auth, truncation
+and abort classification, prompt ordering, builder fee safety, route authorisation and the public
+builder endpoint.
+
+Limitations left in place:
+
+- No live vendor call was made; every adapter is tested against a mocked fetch. Real latency, rate
+  limits and vendor-specific quirks are unverified.
+- Retrieval is lexical, so a paraphrase that shares no words with an entry will not find it.
+- The storefront (`web/`) does not yet render the builder assistant; the endpoint exists and is
+  rate limited, but the merchant UI still needs wiring.
+- Model identifiers in the catalogue will age. The custom model field is the escape hatch, and the
+  test only asserts structure, not that a vendor still serves a given id.

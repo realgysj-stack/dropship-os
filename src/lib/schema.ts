@@ -248,6 +248,19 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
+-- Admin-authored reference material for retrieval-augmented answers. The role column scopes an
+-- entry to one assistant; 'both' shares it. Bodies are plain text, treated as quoted evidence.
+CREATE TABLE IF NOT EXISTS ai_knowledge (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  role TEXT NOT NULL DEFAULT 'both',
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  tags TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ai_knowledge_role ON ai_knowledge(role);
+
 CREATE TABLE IF NOT EXISTS integrations (
   id TEXT PRIMARY KEY,
   values_json TEXT NOT NULL DEFAULT '{}',

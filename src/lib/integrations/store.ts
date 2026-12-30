@@ -147,6 +147,14 @@ function key0(): Buffer {
   return key();
 }
 
+/**
+ * The cipher key integrations use, exposed so another module can encrypt its own secrets with the
+ * same key material instead of inventing a second scheme. Never log or return this to a client.
+ */
+export function secretCipherKey(): Buffer {
+  return key0();
+}
+
 export function clearIntegration(id: string): void {
   db().prepare("DELETE FROM integrations WHERE id = ?").run(id);
 }
