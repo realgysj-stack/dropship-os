@@ -20,6 +20,7 @@ export type Product = {
   reviews: number;
   inventory: number;
   category: string;
+  channel: "merch" | "dropshipping";
   badge: string | null;
 };
 
@@ -214,6 +215,8 @@ export type MerchantListing = {
   priceCents: number;
   masterPriceCents: number;
   visible: boolean;
+  channel: "merch" | "dropshipping";
+  supplierName: string | null;
 };
 
 export type MerchantCatalogueItem = {
@@ -222,6 +225,8 @@ export type MerchantCatalogueItem = {
   title: string;
   category: string;
   masterPriceCents: number;
+  channel: "merch" | "dropshipping";
+  supplierName: string | null;
   listing: { id: number; priceCents: number; visible: boolean } | null;
 };
 
@@ -244,6 +249,17 @@ export type MerchantDashboard = {
   analytics: MerchantAnalytics;
   listings: MerchantListing[];
   catalogue: MerchantCatalogueItem[];
+};
+
+export type MerchantProductInput = {
+  title: string;
+  subtitle: string;
+  description: string;
+  category: string;
+  priceCents: number;
+  costCents: number;
+  inventory: number;
+  imageUrl: string;
 };
 
 export type MerchantSignupResult = {
