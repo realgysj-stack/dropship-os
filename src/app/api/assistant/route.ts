@@ -7,6 +7,7 @@ import {
 } from "@/lib/assistant";
 import { isModelConfigured } from "@/lib/assistant-model";
 import { planAssistant } from "@/lib/assistant-planner";
+import { runCartAction } from "@/lib/assistant-actions";
 import {
   loadOrStartConversation,
   saveConversation,
@@ -517,21 +518,61 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     if (!answer) {
-      // Existing fallback semantics: the deterministic engine, with its own optional model
-      // rephrase, is exactly what answered before this change.
-      answer = await answerAssistantSmart({
-        message,
-        cartToken: cart.token,
-        history,
-        storeSlug,
-      });
-      if (!plannerUsed && fallbackReason === undefined) {
-        fallbackReason = storeUnavailable
-          ? "store_unavailable"
-          : conversation === null
-            ? "conversation_unavailable"
-            : "model_not_configured";
+      // Why the planner did not answer this turn. Reported the same way whether the deterministic
+      // cart action below or the rules engine answers, because it describes the planner, not them.
+      const unplannedReason = storeUnavailable
+        ? "store_unavailable"
+        : conversation === null
+          ? "conversation_unavailable"
+          : "model_not_configured";
+
+      /*
+       * A clear cart request ("add the bottle to my cart", "add it") is answered here, before the
+       * rules engine, because the engine can only describe a cart and would otherwise reply with a
+       * cart view. It runs only on the path where the planner did not answer, so a configured model
+       * keeps full control of the turn, and it never runs for a suspended store, which keeps that
+       * storefront's existing honest answer. The layer writes through `executeTool`, so every cart
+       * validation, price, stock and store rule is the tool layer's own.
+       */
+      if (!storeUnavailable) {
+        try {
+          answer = await runCartAction({
+            message,
+            store,
+            cartToken: cart.token,
+            conversationId: conversation?.id ?? null,
+            // Same retry-safe key the planner path uses: a browser retry of one turn must not add twice.
+            idempotencyKey: conversation
+              ? turnIdempotencyKey({
+                  conversationId: conversation.id,
+                  message,
+                  history,
+                  turnCount: conversation.turnCount,
+                })
+              : null,
+            shownIds: conversation?.shownIds ?? [],
+          });
+        } catch (error) {
+          // A failure here must not cost the shopper an answer: fall through to the engine.
+          console.error("Assistant cart action", {
+            error: error instanceof Error ? error.name : "UnknownError",
+          });
+        }
       }
+
+      if (!answer) {
+        // Existing fallback semantics: the deterministic engine, with its own optional model
+        // rephrase, is exactly what answered before this change.
+        answer = await answerAssistantSmart({
+          message,
+          cartToken: cart.token,
+          history,
+          storeSlug,
+        });
+      }
+
+      if (!plannerUsed && fallbackReason === undefined) fallbackReason = unplannedReason;
+
       if (conversation) {
         try {
           saveConversation(conversation, fallbackPatch(conversation, message, answer));

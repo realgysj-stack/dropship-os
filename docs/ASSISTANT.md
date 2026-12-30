@@ -73,6 +73,37 @@ merchant storefront cannot be offered a product it does not list and prices come
 Conversation state is bound to the same store id, so a copied or cross-store conversation id starts
 fresh rather than leaking another store's context.
 
+## Conversational retrieval, dialogue state and phrasing
+
+Three leaf modules carry the conversational work; `src/lib/assistant.ts` imports them and nothing
+imports back, so the planner-to-tools-to-engine direction is unchanged.
+
+| module | what it computes | where it is used |
+| --- | --- | --- |
+| `src/lib/semantic.ts` | BM25 lexical scoring (k1 1.2, b 0.75) over the same catalogue fields the keyword matcher reads; hashed character n-gram vectors at 256 dimensions with signed FNV-1a hashing; cosine similarity; reciprocal rank fusion at k 60 | A paraphrase that shares no keyword with a product ("bag for a weekend trip") can still be read. A BM25 hit is required first, so pure vector similarity never creates a match |
+| `src/lib/dialogue.ts` | Log-odds Bayesian belief over intents with a softmax posterior, normalised Shannon entropy and margin, so ambiguity is measured rather than guessed; exponential salience decay with a two-turn half-life for mentions; ordinal, pronoun and comparative resolution | Reference questions resolve against what was actually displayed, and a genuinely ambiguous reference asks instead of picking |
+| `src/lib/nlg.ts` | Seeded surface realisation for nine speech acts: curated openers and connectives, list joining, pluralisation, money formatting, and a digit self-check | Only the surrounding words vary. Every price, title, rating and stock figure is still the one the engine computed, and a reply never repeats an opener from the previous three turns |
+
+Retrieval promotion in `src/lib/assistant.ts` is tiered and conservative: products with keyword
+evidence always win; a semantic reading is promoted only when the ask is narrow, no keyword evidence
+exists, the blended score clears its floor and it leads the runner-up by a clear margin; otherwise
+the existing category-hint fallback answers, and an honest no-match stands. Price ceilings are
+applied before any tier, so a semantic match can never step over a budget.
+
+Follow-ups are answered from conversation state rather than re-searched as fresh keywords: "anything
+cheaper?" applies a real ceiling and, when nothing cheaper exists, says so with the cheapest real
+item and its price instead of reciting capabilities; "more like that" widens to genuine alternatives
+instead of restating the same product; "the other one" resolves only when exactly two products are
+in play; a colour or size question states that the catalogue does not record that attribute rather
+than claiming the store does not stock it. A bare "yes" answers the question the assistant actually
+asked when that question is one it can answer from data, otherwise it acknowledges and asks one
+clarifying question. An add request with no product named asks which product and changes nothing.
+
+Two narrow multi-clause cases are answered in full rather than half-answered: exactly two clauses
+joined by "and", one about shipping, returns or policy and one about a named product's price or
+stock. Anything involving a cart write or an order lookup is never merged, so a write is never
+bundled with policy prose.
+
 ## Writes through the cart endpoints
 
 Write tools do not reimplement pricing or stock. `src/lib/assistant-tools.ts` imports the existing

@@ -12,6 +12,29 @@ import { POLICY_FLAT_SHIPPING_CENTS, getPolicy } from "./policies";
 import type { Cart, CartLine, Product, Variant } from "./types";
 import { catalogueForModel, composeModelReply, intentIsModelEligible } from "./assistant-model";
 import { MERCHANT_TOPICS, getMerchantAnswer, type MerchantTopic } from "./merchant-info";
+// Leaf modules only: retrieval maths and dialogue state. Neither imports the assistant stack, so
+// the planner -> tools -> assistant direction stays intact and no cycle can form.
+import {
+  buildLexicalIndex,
+  buildVectorIndex,
+  fuse,
+  searchLexical,
+  searchVectors,
+  type SemanticDoc,
+} from "./semantic";
+import {
+  classify,
+  rankBySalience,
+  resolveReference,
+  salienceScore,
+  shouldClarify,
+  type Evidence,
+  type Reference,
+  type Salience,
+} from "./dialogue";
+// Surface realisation only: seeded openers, connectives and list joins. It owns no facts, so a
+// phrase can change here without a price, title or policy sentence changing with it.
+import { joinList as joinListing, render as renderNlg, type Act } from "./nlg";
 
 /**
  * Deterministic shopping assistant. Language understanding is keyword + rule based on purpose:
@@ -123,6 +146,42 @@ function listJoin(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+/* ---------------------------- generated phrasing --------------------------- */
+
+/**
+ * How many prior assistant turns an opener choice looks back over.
+ *
+ * Excluding a bounded window rather than the whole transcript is what keeps the choice fresh: the
+ * generator's curated sets hold several openers per act, so looking back over a few turns always
+ * leaves candidates, and the window is short enough that an opener never comes straight back.
+ */
+const RECENT_OPENER_WINDOW = 3;
+
+/**
+ * Openers the recent conversation has already used, oldest first.
+ *
+ * A generated opener is a sentence of its own, so the first sentence of a prior assistant turn is
+ * what the shopper actually read there. Handing those back as `recent` lets the seeded choice
+ * exclude them, which is how two listings in a row stop opening the same way. A first sentence
+ * the module never chose is harmless: it simply matches nothing in the curated set. With no
+ * history the list is empty, so a single turn renders identically every time it is asked.
+ */
+function recentOpeners(history: AssistantTurn[] | undefined): string[] {
+  if (!history || history.length === 0) return [];
+  const used: string[] = [];
+  for (const turn of history) {
+    if (turn.role !== "assistant" || typeof turn.text !== "string") continue;
+    const first = turn.text.trim().match(/^[^.!?]*[.!?]/)?.[0]?.trim();
+    if (first) used.push(first);
+  }
+  return used.slice(-RECENT_OPENER_WINDOW);
+}
+
+/** A varied, digit-free opening sentence for `act`, skipping any already used in this conversation. */
+function openingSentence(act: Act, seed: string, history: AssistantTurn[] | undefined): string {
+  return renderNlg({ act, seed }, recentOpeners(history)).opener;
+}
+
 /** Contract Product shape, derived only from a real catalogue row. */
 export function toAssistantProduct(product: Product): AssistantProduct {
   const onSale = product.compareAt != null && product.compareAt > product.price;
@@ -153,7 +212,7 @@ export function toAssistantProduct(product: Product): AssistantProduct {
 
 const STOPWORDS = new Set([
   "a", "about", "all", "also", "am", "an", "and", "any", "anything", "are", "around", "as", "at",
-  "be", "been", "best", "box", "budget", "but", "buy", "can", "cheap", "cheaper", "could", "couple",
+  "be", "been", "best", "better", "box", "budget", "but", "buy", "can", "cheap", "cheaper", "could", "couple",
   "do", "does", "dollar", "dollars", "for", "from", "get", "give", "good", "got", "had", "has",
   "have", "hello", "help", "hey", "hi", "how", "i", "if", "im", "in", "into", "is", "it", "its",
   "just", "less", "like", "looking", "lot", "max", "maximum", "me", "more", "most", "much", "my",
@@ -183,6 +242,24 @@ export function extractKeywords(message: string): string[] {
     .filter((word) => word.length >= 2 && !STOPWORDS.has(word) && !/^\d+(\.\d+)?$/.test(word));
 }
 
+/**
+ * The longest shopper message the engine reasons about.
+ *
+ * The route clamps to 500 characters, but the engine is called directly by tests and by other
+ * server code, so it must not rely on that. Every read below (intent, keywords, budget, context)
+ * uses the clamped text, which is what stops a pasted essay being reflected back inside a reply.
+ * The cut is taken at a word boundary where there is one, so a clamp can never invent a word that
+ * the shopper did not type.
+ */
+export const MAX_MESSAGE_CHARS = 500;
+
+function clampMessage(message: string): string {
+  if (message.length <= MAX_MESSAGE_CHARS) return message;
+  const head = message.slice(0, MAX_MESSAGE_CHARS);
+  const boundary = head.lastIndexOf(" ");
+  return (boundary > 0 ? head.slice(0, boundary) : head).trimEnd();
+}
+
 const GREETING = /^(hi|hiya|hello|hey|yo|good (?:morning|afternoon|evening))\b/;
 const THANKS = /\b(thanks|thank you|thx|cheers|appreciate it)\b/;
 const CART = /\b(cart|basket)\b/;
@@ -191,7 +268,20 @@ const RETURNS = /\b(return|returns|returned|refund|refunds|exchange|send it back
 const SHIPPING = /\b(ship|ships|shipping|delivery|deliver|delivered|dispatch|dispatched|postage|arrive|arrives|arrival)\b/;
 const DISCOUNT = /\b(discount|discounts|coupon|coupons|promo|promotion|voucher|code|sale)\b/;
 const PRICE_STOCK = /\b(price|priced|cost|costs|how much|in stock|stock|stocked|stock levels|available|availability|inventory|how many)\b/;
+/**
+ * Whether a turn is really asking about availability rather than price or general detail. A stock
+ * question must be answered with the real count, where a general "tell me about it" stays concise.
+ */
+const STOCK_QUESTION = /\b(in stock|stock|stocked|stock levels|available|availability|inventory|how many)\b/;
 const RECOMMEND = /\b(best|top|recommend|recommended|recommendation|popular|favourite|favorite|highest rated|top rated|suggest)\b/;
+/**
+ * Comparative recommendation asks ("which is better for the gym", "what's best for travel").
+ *
+ * Only whole comparative phrases count, so "better" on its own never turns a product search into a
+ * recommendation, and "which is cheaper" stays the price comparison it is: the cheaper wording is
+ * handled by CHEAPER_COMPARE and the compare branch, not here.
+ */
+const RECOMMEND_COMPARE = /\b(?:which|what)(?: one)?(?:'s| is)? (?:the )?better\b|\bwhich (?:one )?(?:is|would be) (?:the )?best\b|\bwhat(?:'s| is) best for\b|\bbetter for\b/;
 const COMPARE = /\b(compare|comparison|difference between|versus|vs\.?)\b/;
 const HUMAN = /\b(human|real person|live agent|speak to someone|talk to someone|support team|complaint|complain|manager)\b/;
 const IDENTITY = /\b(are you (?:a )?(?:bot|robot|human|ai|real)|who are you|what are you)\b/;
@@ -240,6 +330,25 @@ const COMPLAINT = new RegExp(
 const ORDER_NUMBER = /\bNW-?\d{4,6}\b/i;
 
 /**
+ * Phrasing about a past purchase ("what I bought last time", "my last order", "the thing I
+ * ordered before").
+ *
+ * This is not a catalogue query: the store can look an order up only from an order number and the
+ * email used at checkout, so treating the phrase as a product name would invent a missing SKU out
+ * of the shopper's own sentence. Matched before the intent branches because the words overlap
+ * several of them ("price", "my order"), and answered with the real lookup contract instead.
+ */
+const PURCHASE_HISTORY = new RegExp(
+  [
+    String.raw`\b(?:what|which|anything|everything)\b[^?]{0,40}\b(?:i|we)\s+(?:bought|ordered|purchased)\b`,
+    String.raw`\b(?:thing|things|item|items|stuff|product|products|order|orders)\b[^?]{0,30}\b(?:i|we)\s+(?:bought|ordered|purchased)\b`,
+    String.raw`\b(?:bought|ordered|purchased)\b[^?]{0,20}\b(?:last time|before|previously|earlier)\b`,
+    String.raw`\b(?:my|our)\s+(?:last|previous|past|recent)\s+(?:order|orders|purchase|purchases)\b`,
+    String.raw`\border history\b|\bpurchase history\b|\bpast orders?\b`,
+  ].join("|"),
+);
+
+/**
  * Which merchant fact the phrasing is really asking for. Order matters: a fee question that
  * mentions money outranks a payout question, and anything about adding products or admin
  * access is narrower than the default "how do I open a shop". Nothing here invents a topic;
@@ -282,7 +391,7 @@ export function detectIntent(message: string): Intent {
   if (DISCOUNT.test(text)) return "discount";
   if (PRICE_STOCK.test(text)) return "price_stock";
   if (COMPARE.test(text) && words <= 24) return "compare";
-  if (RECOMMEND.test(text)) return "recommend";
+  if (RECOMMEND.test(text) || RECOMMEND_COMPARE.test(text)) return "recommend";
   return "search";
 }
 
@@ -296,6 +405,41 @@ const BARE_AFFIRMATION =
   /^(?:yes|yeah|yep|yup|sure|ok|okay|okey|alright|all right|sounds good|go ahead|go on|please do|please|thanks|thank you|great|perfect|got it|i see|fine)[.!\s]*$/;
 const BARE_NEGATION =
   /^(?:(?:no|nope|nah|none|not really)(?: thanks| thank you)?|(?:i )?(?:don'?t|do not) (?:like|want) (?:those|these|that|this|them|it)|not (?:those|these|that|this)|never mind)[.!\s]*$/;
+
+/**
+ * The assistant questions a bare "yes" can actually answer, and what answering each one means.
+ *
+ * A bare affirmation carries no product signal on its own, so it is only interpretable against the
+ * assistant's own previous turn. That turn is read from `history` and only counts when it ends with
+ * a question and matches one of the shapes below:
+ *
+ * - an offer to suggest something ("Want me to suggest something to start with?") - answered with
+ *   the real best-rated in-stock products and their prices;
+ * - an offer to look for something cheaper - answered with the same cheaper machinery a "cheaper"
+ *   follow-up uses, which can only ever name real alternatives or the real lowest price.
+ *
+ * Every other question keeps the plain acknowledgement, because the assistant will not guess what
+ * a "yes" was agreeing to. No add-to-cart shape is defined: this engine never asks one, so there is
+ * nothing there it could answer honestly.
+ */
+const OFFER_SUGGESTIONS = /\b(?:want|would you like|shall i|should i|can i|may i)\b[^?]*\bsuggest\b/;
+const OFFER_CHEAPER = /\b(?:want|would you like|shall i|should i|can i)\b[^?]*\bcheaper\b/;
+
+/**
+ * The question the assistant asked on its previous turn, or null when its last turn was not a
+ * question. Only the most recent assistant turn is considered, so an older question can never be
+ * answered by a "yes" to something newer.
+ */
+function lastAssistantQuestion(history: AssistantTurn[] | undefined): string | null {
+  if (!history) return null;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const turn = history[index];
+    if (turn.role !== "assistant" || typeof turn.text !== "string") continue;
+    const text = turn.text.trim();
+    return /\?\s*$/.test(text) ? text : null;
+  }
+  return null;
+}
 
 /** Words about the conversation itself rather than the catalogue, including contraction residue. */
 const META_WORDS = new Set([
@@ -476,6 +620,55 @@ function categoryHint(keywords: string[]): string | null {
   return null;
 }
 
+/**
+ * Attribute words: colours and sizes.
+ *
+ * A product row carries a title, description, category, tags and prices, plus variants that each
+ * have a name, a SKU, a price delta, stock and a swatch. Nothing in that shape says which colour
+ * or size a product is sold in, so an unmatched colour or size is not a product the store fails to
+ * stock: it is an attribute the catalogue does not record. These sets are what let the engine tell
+ * the two apart, so it never answers "we don't stock blue" when it simply has no colour data.
+ */
+const COLOUR_WORDS = new Set([
+  "black", "blue", "brown", "grey", "gray", "green", "white", "red", "navy", "pink", "purple",
+  "yellow", "orange", "beige", "olive", "silver", "gold", "charcoal", "teal", "burgundy", "cream",
+  "tan", "ivory", "maroon", "turquoise", "lilac", "violet", "magenta", "khaki", "colour", "color",
+]);
+
+const SIZE_WORDS = new Set([
+  "small", "smaller", "smallest", "medium", "large", "larger", "largest", "big", "bigger",
+  "biggest", "tiny", "compact", "slim", "slimmer", "slimmest", "size", "sizes", "xs", "xl", "xxl",
+  "petite", "tall", "wide", "narrow",
+]);
+
+/**
+ * The attribute a message is asking about, but only when every content word is one.
+ *
+ * All-attribute is the honesty bar: "blue headphones" names a product and stays a normal search,
+ * while "blue" or "the small one" on its own has no product noun at all, so it can only be a
+ * question about an attribute of something already in play.
+ */
+function attributeKindOf(keywords: string[]): "colour" | "size" | null {
+  if (keywords.length === 0) return null;
+  let kind: "colour" | "size" | null = null;
+  for (const keyword of keywords) {
+    const word = stem(keyword);
+    const hit: "colour" | "size" | null = COLOUR_WORDS.has(keyword) || COLOUR_WORDS.has(word)
+      ? "colour"
+      : SIZE_WORDS.has(keyword) || SIZE_WORDS.has(word)
+        ? "size"
+        : null;
+    if (hit == null) return null;
+    kind = kind ?? hit;
+  }
+  return kind;
+}
+
+/** "the small one", "the blue one": an attribute used to point at something already shown. */
+function isAttributeReference(message: string, keywords: string[]): boolean {
+  return attributeKindOf(keywords) != null && /\bone\b/.test(message.toLowerCase());
+}
+
 /* -------------------------------- ranking -------------------------------- */
 
 type Haystack = { title: string; tags: string; category: string; subtitle: string; description: string };
@@ -498,17 +691,20 @@ function haystack(product: Product): Haystack {
   };
 }
 
-type Match = { score: number; matched: number; strong: boolean };
+type Match = { score: number; matched: number; strong: boolean; categoryHit: boolean };
 
 /**
- * Relevance for one product. `strong` means a title, tag, category or category-hint hit, which is
- * what separates a real match from a stray word buried in marketing copy.
+ * Relevance for one product. `strong` means a title, tag or category hit from a word the shopper
+ * actually typed, which is what separates a real match from a stray word buried in marketing copy.
+ * A category-hint match is deliberately not strong: it marks `categoryHit` and scores, but on its
+ * own it says only "this sits in the right department", which is a fallback, not an answer.
  */
 function matchProduct(product: Product, keywords: string[], category: string | null): Match {
   const hay = haystack(product);
   let score = 0;
   let matched = 0;
   let strong = false;
+  let categoryHit = false;
   for (const keyword of keywords) {
     const word = stem(keyword);
     let hit = false;
@@ -538,10 +734,106 @@ function matchProduct(product: Product, keywords: string[], category: string | n
     if (hit) matched += 1;
   }
   if (category && product.category.toLowerCase() === category.toLowerCase()) {
+    // A category-hint match ranks a real keyword hit higher inside the hinted department, but it
+    // is not evidence on its own: that is how asking for a bottle used to return a weekend bag.
     score += 3;
-    strong = true;
+    categoryHit = true;
   }
-  return { score, matched, strong };
+  return { score, matched, strong, categoryHit };
+}
+
+/* ----------------------------- semantic retrieval ---------------------------- */
+
+/**
+ * Retrieval maths from `src/lib/semantic.ts`, folded into the keyword matcher above.
+ *
+ * The hand-written matcher is precise but literal: it only sees words that appear verbatim in a
+ * product's fields, and its plural-only stemming misses "packing" for "pack". BM25 over the same
+ * fields stems properly, and hashed n-gram vectors add a fuzzy signal, so fusing the two recovers
+ * paraphrases that no single keyword covers ("bag for a weekend trip", "something for my sore
+ * muscles") without inventing anything: every candidate still comes from a real catalogue row,
+ * and the price ceiling is applied before any of this runs.
+ *
+ * Two signals, one decision:
+ * - a lexical (BM25) hit means the catalogue shares a real content word with the ask, which is
+ *   the honesty bar — pure vector similarity never creates a match, so a word the catalogue does
+ *   not contain anywhere ("yoga mat", "kitchen knife") still abstains instead of offering the
+ *   nearest neighbour;
+ * - the fused score (reciprocal rank fusion of the BM25 and vector rankings) decides which of the
+ *   lexical candidates the ask is really about.
+ *
+ * The blend keeps BM25 authoritative: a paraphrase that shares one distinctive term with one
+ * product should not be outranked by a product that merely scores highly in vector space. A
+ * promotion is only used when the reading is unambiguous — a clear leader over the runner-up — so
+ * a query that touches two products equally still falls through to the existing behaviour.
+ */
+const SEMANTIC_BLEND_LEXICAL = 0.6;
+const SEMANTIC_BLEND_FUSED = 0.4;
+/** Minimum blended score before a semantic-only reading may stand in for a keyword match. */
+const SEMANTIC_MATCH_FLOOR = 0.9;
+/** Lead the top semantic candidate must hold over the runner-up to be called unambiguous. */
+const SEMANTIC_MATCH_MARGIN = 0.1;
+
+type SemanticRanking = {
+  /** Blended relevance per product id, 0..1. Used only to order equally-scored candidates. */
+  readonly scores: Map<number, number>;
+  /** Product ids the ask is unambiguously about, best first. Empty when the reading is unclear. */
+  readonly promoted: number[];
+};
+
+const NO_SEMANTIC_RANKING: SemanticRanking = { scores: new Map(), promoted: [] };
+
+/** The catalogue row as a retrievable document: the same fields the keyword matcher reads. */
+function semanticDoc(product: Product): SemanticDoc {
+  return {
+    id: product.id,
+    fields: {
+      title: product.title,
+      subtitle: product.subtitle,
+      category: product.category,
+      tags: product.tags.join(" "),
+      description: product.description,
+    },
+  };
+}
+
+/**
+ * Rank `products` for `query` with BM25 and hashed n-gram vectors, fused. Built per call over the
+ * store's own list: at fourteen products this costs two small index builds and a handful of
+ * dot products, so caching would add state for no measurable gain.
+ */
+function semanticRanking(products: Product[], query: string): SemanticRanking {
+  const text = query.trim();
+  if (text.length === 0 || products.length === 0) return NO_SEMANTIC_RANKING;
+
+  const docs = products.map(semanticDoc);
+  const lexical = searchLexical(buildLexicalIndex(docs), text, products.length);
+  if (lexical.length === 0) return NO_SEMANTIC_RANKING;
+  const vectors = searchVectors(buildVectorIndex(docs), text, products.length);
+  const fused = new Map(fuse([lexical, vectors]).map((entry) => [entry.id, entry.score]));
+
+  const bestLexical = lexical[0]?.score ?? 0;
+  const scored = lexical
+    .map((entry) => ({
+      id: entry.id,
+      // Both inputs are already 0..1: BM25 normalised against this query's best, fusion rescaled.
+      blend:
+        SEMANTIC_BLEND_LEXICAL * (bestLexical > 0 ? entry.score / bestLexical : 0) +
+        SEMANTIC_BLEND_FUSED * (fused.get(entry.id) ?? 0),
+    }))
+    .sort((a, b) => (b.blend !== a.blend ? b.blend - a.blend : a.id - b.id));
+
+  const scores = new Map(scored.map((entry) => [entry.id, entry.blend]));
+  const top = scored[0];
+  const runnerUp = scored[1];
+  const clearLeader =
+    top !== undefined &&
+    top.blend >= SEMANTIC_MATCH_FLOOR &&
+    (runnerUp === undefined || top.blend - runnerUp.blend >= SEMANTIC_MATCH_MARGIN);
+  // Only a clear leader may stand in for a keyword match: anything else is a reading the engine
+  // has no business acting on, and the existing fallbacks answer instead.
+  if (!clearLeader) return { scores, promoted: [] };
+  return { scores, promoted: [top.id] };
 }
 
 export type RankOptions = {
@@ -552,24 +844,53 @@ export type RankOptions = {
 };
 
 /**
- * Rank the catalogue for a query. With no keywords or category the catalogue is simply ordered
- * by popularity, which is what a browse-style ask ("something for the kitchen" with no hits) wants.
+ * Rank the catalogue for a query. Relevance comes in three tiers so a real hit is never padded out
+ * with catalogue filler: products with keyword evidence always win; a semantic (BM25 + vector,
+ * fused) reading answers only when no keyword evidence exists, and only when it has one clear
+ * subject; a category-hint match is the last resort, used when nothing else carries evidence (a
+ * room ask like "something for the kitchen", or a budget that excluded every direct hit). With no
+ * keywords or category the catalogue is simply ordered by popularity, which is what a browse-style
+ * ask wants.
  */
 export function rankProducts(products: Product[], options: RankOptions = {}): Product[] {
   const keywords = options.keywords ?? [];
   const category = options.category ?? null;
   const narrow = keywords.length > 0 || category != null;
 
-  const scored = products
+  // The budget ceiling applies before relevance is decided, so a price that rules out every direct
+  // hit leaves the hinted category as a best-effort answer rather than an empty reply.
+  const affordable = products
     .map((product) => ({ product, ...matchProduct(product, keywords, category) }))
-    // One word from a long description is noise: demand a strong hit or two words in agreement.
-    .filter((entry) => (narrow ? entry.score >= 2 && (entry.strong || entry.matched >= 2) : true))
     .filter((entry) => (options.maxPriceCents == null ? true : entry.product.price <= options.maxPriceCents));
+
+  // One word from a long description is noise: demand a strong hit or two words in agreement.
+  const direct = affordable.filter((entry) => entry.strong || entry.matched >= 2);
+  // A category hint can stand in for a keyword only when the shopper asked in the terms the hint
+  // exists for (a room or department: "kitchen", "travel"). If they named a thing the catalogue
+  // does not stock ("kitchen knife"), the honest answer is no match, not the rest of the aisle.
+  const hintCoversAsk = keywords.every((keyword) => {
+    const word = stem(keyword);
+    return CATEGORY_HINTS[word] != null || CATEGORY_HINTS[keyword] != null;
+  });
+  // Category-only rows are the fallback, and only when the ask was narrow enough to need one.
+  const fallback = hintCoversAsk ? affordable.filter((entry) => entry.categoryHit) : [];
+  // Semantic retrieval runs over the affordable rows, so the ceiling has already been applied and
+  // a promotion can never step over it. It only fills the gap between keyword evidence and a
+  // department guess.
+  const semantic = narrow && direct.length === 0 ? semanticRanking(affordable.map((entry) => entry.product), keywords.join(" ")) : NO_SEMANTIC_RANKING;
+  const promoted = affordable.filter((entry) => semantic.promoted.includes(entry.product.id));
+  const scored = !narrow ? affordable : direct.length > 0 ? direct : promoted.length > 0 ? promoted : fallback;
 
   scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     const stockDelta = Number(b.product.inventory > 0) - Number(a.product.inventory > 0);
     if (stockDelta !== 0) return stockDelta;
+    // Reached only where keyword score and stock agree, which in practice means the semantic tier:
+    // the fused score orders the promoted candidates, then the historical rating and review
+    // tie-breaks decide anything left level. Keyword scores are never rewritten, so a direct match
+    // still outranks a vague one.
+    const semanticDelta = (semantic.scores.get(b.product.id) ?? 0) - (semantic.scores.get(a.product.id) ?? 0);
+    if (semanticDelta !== 0) return semanticDelta;
     if (b.product.rating !== a.product.rating) return b.product.rating - a.product.rating;
     return b.product.reviews - a.product.reviews;
   });
@@ -651,6 +972,11 @@ function productLine(product: Product): string {
   return `${product.title} at ${dollars(product.price)}`;
 }
 
+/** A product with the rating and review count the catalogue holds, as recommendations phrase it. */
+function ratedLine(product: Product): string {
+  return `${product.title} at ${dollars(product.price)} (${product.rating.toFixed(1)} from ${product.reviews.toLocaleString("en-US")} reviews)`;
+}
+
 /* ---------------------------------- data --------------------------------- */
 
 /**
@@ -697,7 +1023,32 @@ export type ConversationContext = {
   shown: Product[];
 };
 
-const CHEAPER = /^(?:anything )?(?:cheaper|more affordable|less expensive|lower budget)|something cheaper|cheaper option/;
+/**
+ * A cheaper follow-up, including the elliptical forms a conversation actually produces.
+ *
+ * Shoppers do not start a fresh sentence for a follow-up: "and cheaper ones?", "so what's
+ * cheaper?", "how about something cheaper?" all continue the previous turn. The leading
+ * connectors are therefore allowed before the comparison, while the comparison itself still has
+ * to open the message, so a product search that merely mentions a cheaper budget is not read as a
+ * request to go below what was shown.
+ */
+const CHEAPER =
+  /^(?:(?:and|so|or|but|what about|how about|what's|what is|anything)\s+)*(?:something\s+|any\s+)?(?:cheaper|more affordable|less expensive|lower budget)\b|^cheaper (?:ones?|options?)\b|^something cheaper\b/;
+
+/**
+ * A shopper trying to negotiate the price ("can you do it cheaper for me", "any chance of a
+ * discount"). This never produces a discount: the answer says plainly that prices are set by the
+ * store, then offers the real cheaper alternative when there is context to find one. A discount
+ * code question is a `discount` intent and is answered by its own branch before this is reached.
+ */
+const HAGGLE = new RegExp(
+  [
+    String.raw`\b(?:can|could|would|will) you (?:do|make|give|offer|knock)\b[^.?!]{0,40}\b(?:cheaper|better price|a deal|lower|discount|off)\b`,
+    String.raw`\bany (?:chance|way) (?:of|to)\b[^.?!]{0,30}\b(?:cheaper|discount|better price|lower)\b`,
+    String.raw`\b(?:give|offer|do) (?:me )?a (?:discount|deal|better price)\b`,
+    String.raw`\bknock (?:a bit |something )?off\b`,
+  ].join("|"),
+);
 
 const CHEAPER_COMPARE = /\b(?:which|what)(?: one)?(?:'s| is)? (?:the )?cheaper\b|\bcheaper one\b|\bwhich (?:one )?costs? less\b/;
 
@@ -725,15 +1076,85 @@ function compareAnswer(first: Product, second: Product, intent: Intent): Assista
   };
 }
 const MORE_LIKE = /\b(more like (?:that|this|it)|similar|others like|anything else|show me more|more options|keep looking)\b/;
-const ORDINAL = /\b(first|second|third|1st|2nd|3rd)\b/;
 
-function ordinalIndex(message: string): number | null {
-  const match = message.toLowerCase().match(ORDINAL);
-  if (!match) return null;
-  const word = match[1];
-  if (word === "first" || word === "1st") return 0;
-  if (word === "second" || word === "2nd") return 1;
-  return 2;
+/**
+ * Products a reply actually displayed, in the order they appear in that reply.
+ *
+ * Display order is the whole point: an ordinal ("the second one") has to mean the second card the
+ * shopper saw, so the reply text is read in order rather than the catalogue being walked in
+ * primary-key order.
+ */
+function shownInReply(reply: string, products: Product[]): Product[] {
+  const text = reply.toLowerCase();
+  const found: Array<{ product: Product; at: number }> = [];
+  for (const product of products) {
+    const at = text.indexOf(product.title.toLowerCase());
+    if (at >= 0) found.push({ product, at });
+  }
+  found.sort((a, b) => (a.at !== b.at ? a.at - b.at : a.product.id - b.product.id));
+  return found.map((entry) => entry.product);
+}
+
+/**
+ * The conversation as the dialogue module needs to see it: what was shown, in display order, and
+ * how salient each product still is.
+ *
+ * The transcript is the only state `answerAssistant` is given (the conversation row's `shownIds`
+ * lives behind the route, which this module must not reach into), so display order is recovered
+ * from the order titles appear in each assistant reply. `mentioned` accumulates across turns with
+ * the turn it was last shown on, which is what salience decay is measured against.
+ */
+type DialogueState = {
+  /** Turn number the salience scores are measured against (1-based, the latest turn). */
+  turn: number;
+  /** Salience of the last display, in display order. Drives ordinals and pronoun tie-breaks. */
+  displayed: Salience[];
+  /** Every product the transcript has shown, with its most recent turn and mention count. */
+  mentioned: Salience[];
+  /** The rows behind `displayed`, same order. */
+  displayedProducts: Product[];
+};
+
+function buildDialogueState(history: AssistantTurn[] | undefined, products: Product[]): DialogueState | null {
+  if (!history || history.length === 0) return null;
+
+  const salience = new Map<number, Salience>();
+  let displayedProducts: Product[] = [];
+  let lastShowingTurn = 0;
+
+  history.forEach((turn, index) => {
+    // Only the assistant's own turns are a record of what was displayed. A user turn quoting a
+    // product name is a request, not a display.
+    if (turn.role !== "assistant") return;
+    const shown = shownInReply(turn.text ?? "", products);
+    if (shown.length === 0) return;
+    const turnNumber = index + 1;
+    displayedProducts = shown;
+    lastShowingTurn = turnNumber;
+    for (const product of shown) {
+      const entry = salience.get(product.id);
+      if (entry) {
+        entry.lastTurn = turnNumber;
+        entry.mentions += 1;
+      } else {
+        salience.set(product.id, { id: product.id, lastTurn: turnNumber, mentions: 1 });
+      }
+    }
+  });
+
+  if (displayedProducts.length === 0) {
+    return { turn: Math.max(1, history.length), displayed: [], mentioned: [...salience.values()], displayedProducts: [] };
+  }
+
+  const displayed = displayedProducts
+    .map((product) => salience.get(product.id))
+    .filter((entry): entry is Salience => entry !== undefined);
+  return {
+    turn: Math.max(lastShowingTurn, history.length),
+    displayed,
+    mentioned: [...salience.values()],
+    displayedProducts,
+  };
 }
 
 /** Rebuild what the shopper was last looking for, from the transcript. */
@@ -748,17 +1169,239 @@ export function buildContext(history: AssistantTurn[] | undefined, products: Pro
     const maxPrice = parseBudgetCents(turn.text);
     if (keywords.length === 0 && category == null && maxPrice == null) continue;
 
-    // The products shown immediately after that question, when the transcript still has them.
+    // The products shown immediately after that question, in the order the reply displayed them.
     const reply = history[index + 1];
-    let shown: Product[] = [];
-    if (reply && reply.role === "assistant") {
-      for (const product of products) {
-        if (reply.text.toLowerCase().includes(product.title.toLowerCase())) shown.push(product);
-      }
-    }
+    const shown = reply && reply.role === "assistant" ? shownInReply(reply.text, products) : [];
     return { keywords, category, maxPriceCents: maxPrice, shown };
   }
   return null;
+}
+
+/**
+ * What a cheaper request can honestly offer, given what the shopper was last looking at.
+ *
+ * `products` are the real alternatives to show, best first, and `sentence` says the same thing in
+ * words. When nothing in scope is cheaper, the sentence states the true ceiling instead of falling
+ * silent: either the item already shown is the lowest-priced thing in scope, or the cheapest real
+ * item is named and offered. Every title and price comes from the catalogue; nothing is invented,
+ * and no discount is ever implied.
+ */
+function cheaperAnswer(context: ConversationContext, catalogue: Product[]): { products: Product[]; sentence: string } {
+  const reference = context.shown.length > 0 ? Math.min(...context.shown.map((product) => product.price)) : null;
+  // "Cheaper" is a real ceiling, not a post-filter: ranking with it lets the category fallback
+  // answer when the exact item just shown was the only direct hit, instead of quoting it back.
+  const ceiling =
+    reference != null ? Math.min(reference - 1, context.maxPriceCents ?? reference - 1) : context.maxPriceCents;
+  const ranked = rankProducts(catalogue, {
+    keywords: context.keywords,
+    category: context.category,
+    maxPriceCents: ceiling,
+    limit: 12,
+  });
+  const pool = reference != null ? ranked.filter((product) => product.price < reference) : ranked;
+  const picks = pool.slice(0, 3);
+  const label = context.keywords.length > 0 ? context.keywords.join(" ") : "that";
+  if (picks.length > 0) {
+    return {
+      products: picks,
+      sentence: `Here's what costs less than what I showed you for ${label}: ${listJoin(picks.map(productLine))}.`,
+    };
+  }
+
+  // Nothing ranked is cheaper, so say what is true about the real prices. The scope is the category
+  // the shopper was browsing in, and only when the item they saw really sits in it, so the claim
+  // "the lowest-priced item in <category>" is always true of the product it names.
+  const shown = context.shown.length > 0 ? context.shown.reduce((low, product) => (product.price < low.price ? product : low)) : null;
+  const category = context.category != null && (shown == null || shown.category === context.category) ? context.category : null;
+  const scoped = category != null ? catalogue.filter((product) => product.category === category) : catalogue;
+  const cheapest = [...(scoped.length > 0 ? scoped : catalogue)].sort((a, b) =>
+    a.price !== b.price ? a.price - b.price : b.rating - a.rating,
+  )[0];
+  const where = category != null ? ` in ${category}` : "";
+  if (shown && cheapest && cheapest.price >= shown.price) {
+    return {
+      products: [],
+      sentence: `${shown.title} at ${dollars(shown.price)} is already the lowest-priced item I have${where}, so there's nothing cheaper to show you.`,
+    };
+  }
+  if (cheapest) {
+    return {
+      products: [cheapest],
+      sentence: shown
+        ? `Nothing cheaper came up for ${label}, but ${cheapest.title} at ${dollars(cheapest.price)} is the lowest-priced item I have${where}.`
+        : `The lowest-priced item I have${where} is ${cheapest.title} at ${dollars(cheapest.price)}.`,
+    };
+  }
+  // Unreachable while the catalogue has rows, kept so the function always answers.
+  return { products: [], sentence: "I don't have anything cheaper to show you." };
+}
+
+/* --------------------------- reference resolution -------------------------- */
+
+/**
+ * Whether a turn is *only* pointing at something we already showed ("the second one", "it",
+ * "that one"). Product words make a turn a search, not a reference, so they disqualify it: "is it
+ * waterproof" is a question about a product, not a request to re-read the last card. The pointer
+ * words themselves are stripped first, because they are the reference rather than content.
+ */
+const REFERENCE_FILLERS = new Set([
+  "tell", "show", "more", "details", "detail", "info", "information", "about", "again", "please",
+  "option", "options", "one", "ones", "other", "others", "same", "compare", "price", "cost",
+  "much", "how", "know", "want", "see", "look", "read", "give", "and", "then", "both", "either",
+  "the", "them", "they", "their", "do", "does", "did", "is", "are", "was", "me", "my", "your",
+]);
+
+function isReferenceOnly(message: string): boolean {
+  const content = message
+    .toLowerCase()
+    .replace(ORDINAL_LIKE, " ")
+    .replace(PRONOUN_LIKE, " ");
+  const keywords = extractKeywords(content);
+  return keywords.every((word) => REFERENCE_FILLERS.has(word) || REFERENCE_FILLERS.has(stem(word)));
+}
+
+/** An ordinal the dialogue module can resolve ("second", "2nd", "last"). Used to spot intent only. */
+const ORDINAL_LIKE =
+  /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|1st|2nd|3rd|4th|5th|6th|7th|8th|9th|10th)\b/i;
+
+/** A pronoun or demonstrative the dialogue module can resolve. Used to spot intent only. */
+const PRONOUN_LIKE = /\b(it|that|this|those|these|that one|this one)\b/i;
+
+/**
+ * Whether a pronoun has one obvious referent, judged by the dialogue module's own uncertainty
+ * thresholds rather than by a number invented here.
+ *
+ * One product shown in the last reply is unambiguous. Two products shown side by side carry equal
+ * salience, so "it" could mean either and asking is the honest answer. The gap that settles it is
+ * a *half-life* of decay (the salience half-life the module uses), which is exactly one product
+ * being clearly more recent or more repeated than the other. That gap is expressed as evidence for
+ * the single reading "this refers to one product" and handed to `classify`/`shouldClarify`: a
+ * decisive gap clears their confidence, entropy and margin thresholds, a level one does not.
+ */
+const PRONOUN_DECISIVENESS_WEIGHT = 6;
+
+function pronounReadIsUncertain(state: DialogueState): boolean {
+  const ranked = rankBySalience(state.mentioned, state.turn);
+  if (ranked.length < 2) return false;
+
+  const byId = new Map(state.mentioned.map((entry) => [entry.id, entry]));
+  const first = byId.get(ranked[0]);
+  const second = byId.get(ranked[1]);
+  if (!first || !second) return false;
+
+  const top = salienceScore(first, state.turn);
+  const next = salienceScore(second, state.turn);
+  if (top <= 0) return true;
+
+  const decisiveness = (top - next) / top;
+  const evidence: Evidence[] = [
+    { intent: "product_detail", weight: PRONOUN_DECISIVENESS_WEIGHT * decisiveness, source: "pronoun-salience" },
+  ];
+  return shouldClarify(classify(evidence));
+}
+
+/**
+ * Detail reply for a resolved reference: the price, rating and stock the catalogue holds.
+ *
+ * A general detail question keeps the concise wording (the stock clause only appears when it is
+ * worth flagging: sold out or nearly gone). A question that actually asks about availability
+ * always gets the real count through `availabilityPhrase`, which is the only place that number is
+ * phrased, so "is it in stock?" can never answer without saying how many are left.
+ */
+function detailAnswer(product: Product, intent: Intent, wantsStock = false): AssistantReply {
+  const reply = wantsStock
+    ? `${product.title}: ${pricePhrase(product)}, ${availabilityPhrase(product)}, rated ${product.rating.toFixed(1)} from ${product.reviews.toLocaleString("en-US")} reviews.`
+    : `${product.title} is ${pricePhrase(product)}, rated ${product.rating.toFixed(1)} from ${product.reviews.toLocaleString("en-US")} reviews.${stockSentence(product)}`;
+  return {
+    reply,
+    products: [toAssistantProduct(product)],
+    suggestions: suggestionsFor("Show similar products", "Anything cheaper?", "Shipping details"),
+    actions: [actionsLink(`View ${product.title}`, `/products/${product.slug}`)],
+    handoff: null,
+    intent,
+    source: "rules",
+  };
+}
+
+/**
+ * How much of an unmatched term a reply may quote back.
+ *
+ * A shopper's words are worth naming when they are a short product phrase ("iphone cases"), and
+ * worth nothing when they are a paragraph or a pasted block: quoting that back is how a reply grew
+ * to the length of its input. Anything longer than this is called "that" instead, so no reply can
+ * echo a long message wholesale.
+ */
+const MAX_QUOTED_TERM = 40;
+
+function missingTerm(keywords: string[], quoted: boolean): string {
+  const joined = keywords.join(" ");
+  if (joined.length === 0 || joined.length > MAX_QUOTED_TERM) return "that";
+  return quoted ? `"${joined}"` : joined;
+}
+
+/**
+ * The honest answer to a colour or size question the catalogue has no data for.
+ *
+ * It names the attribute the shopper asked about, says plainly that the catalogue does not record
+ * it, and points at the product page where the real options live. It never claims the store does
+ * not stock the colour, never quotes the colour back as a missing SKU, and never invents a
+ * variant. When the conversation identifies a single product, that product is named and its real
+ * card and page link are returned; with nothing identified, the answer stays general.
+ */
+function attributeAnswer(
+  kind: "colour" | "size",
+  context: ConversationContext | null,
+  intent: Intent,
+): AssistantReply {
+  const attribute = kind === "size" ? "size" : "colour";
+  const shown = context?.shown ?? [];
+  if (shown.length === 1) {
+    const product = shown[0];
+    return {
+      reply: `I don't have ${attribute} details for ${product.title}, so check the product page for the options.`,
+      products: [toAssistantProduct(product)],
+      suggestions: suggestionsFor(`More in ${product.category}`, "Shipping details", "Returns policy"),
+      actions: [actionsLink(`View ${product.title}`, `/products/${product.slug}`)],
+      handoff: null,
+      intent,
+      source: "rules",
+    };
+  }
+  return {
+    reply: `I don't have ${attribute} information to match that against, so check the product page for the options.`,
+    products: [],
+    suggestions: DEFAULT_SUGGESTIONS,
+    actions: [actionsLink("Browse everything", "/products")],
+    handoff: null,
+    intent,
+    source: "rules",
+  };
+}
+
+/**
+ * "The small one" when the catalogue has no size data at all.
+ *
+ * The action layer answers this the same way, and for the same reason: a product row has no size
+ * attribute, so any pick would be a guess dressed up as knowledge. No product card is returned
+ * either, because returning one would say "this is the small one".
+ */
+function attributeReferenceAnswer(
+  kind: "colour" | "size",
+  context: ConversationContext | null,
+  intent: Intent,
+): AssistantReply {
+  const plural = kind === "size" ? "sizes" : "colours";
+  const titles = (context?.shown ?? []).map((product) => product.title);
+  const tail = titles.length > 0 ? ` The products in play are ${listJoin(titles)}.` : "";
+  return {
+    reply: `I can't tell which one you mean: this catalogue doesn't list ${plural}, so I can't tell them apart that way.${tail}`,
+    products: [],
+    suggestions: DEFAULT_SUGGESTIONS,
+    actions: (context?.shown ?? []).slice(0, 2).map((product) => actionsLink(`View ${product.title}`, `/products/${product.slug}`)),
+    handoff: null,
+    intent,
+    source: "rules",
+  };
 }
 
 /* -------------------------------- replies -------------------------------- */
@@ -814,7 +1457,9 @@ function budgetCaveat(budget: ParsedBudget | null): string {
  * failure there falls back to this answer.
  */
 export function answerAssistant(input: AssistantInput): AssistantReply {
-  const message = (input.message ?? "").trim();
+  // Every read below works from the clamped message: a long paste cannot make the engine quote
+  // its own input back, and the length limit is the engine's own rather than the route's.
+  const message = clampMessage((input.message ?? "").trim());
   const intent = detectIntent(message);
   const keywords = extractKeywords(message);
   const budget = parseBudget(message);
@@ -908,6 +1553,59 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     );
   }
 
+  // A question about a past purchase is answered from the real lookup contract, never as a
+  // catalogue search: the store cannot list what someone bought without an order number and the
+  // email they checked out with, and quoting "bought last time" back as a missing SKU would claim
+  // the shop does not stock the shopper's own history.
+  if (PURCHASE_HISTORY.test(lower) && !ORDER_NUMBER.test(message)) {
+    return empty(
+      "I can't see past purchases on their own. I can look an order up with its order number (it starts with NW-) and the email address you used at checkout, so send both and I'll check it, or use the Track order page. I won't guess at what you bought or what it cost.",
+      suggestionsFor("Track an order", "Returns policy", "Shipping times"),
+      { actions: [actionsLink("Track an order", "/track")] },
+    );
+  }
+
+  /*
+   * Two read-only questions joined by "and" ("do you ship to the UK and how much is the bottle")
+   * are answered as two questions rather than one. The composition is deliberately narrow: the
+   * pair must be exactly one policy clause (shipping or returns) and exactly one price question,
+   * each is answered by the ordinary engine on its own clause, and the price half must actually
+   * resolve a real product before anything is merged. A cart or order clause never qualifies, so
+   * no write or order lookup is ever composed, and nothing here produces a fact of its own.
+   */
+  if (lower.includes(" and ")) {
+    const clauses = message.split(/\s+and\s+/i);
+    if (clauses.length === 2) {
+      const first = clauses[0].trim();
+      const second = clauses[1].trim();
+      const firstIntent = detectIntent(first);
+      const secondIntent = detectIntent(second);
+      const policyFirst = (firstIntent === "shipping" || firstIntent === "returns") && secondIntent === "price_stock";
+      const priceFirst = firstIntent === "price_stock" && (secondIntent === "shipping" || secondIntent === "returns");
+      if (policyFirst || priceFirst) {
+        const priceReply = answerAssistant({ ...input, message: priceFirst ? first : second });
+        const policyReply = answerAssistant({ ...input, message: policyFirst ? first : second });
+        // Only compose when the price half named a real product: an unresolved price question has
+        // no answer worth joining, and a policy claim must never sit beside an invented price.
+        if (priceReply.intent === "price_stock" && priceReply.products.length > 0) {
+          const replies = priceFirst ? [priceReply, policyReply] : [policyReply, priceReply];
+          const actions = [...replies.flatMap((entry) => entry.actions ?? [])].filter(
+            (action, index, all) => all.findIndex((other) => other.label === action.label && other.value === action.value) === index,
+          );
+          return {
+            reply: replies.map((entry) => entry.reply).join(" "),
+            products: priceReply.products,
+            suggestions: policyReply.suggestions.length > 0 ? policyReply.suggestions : priceReply.suggestions,
+            actions,
+            handoff: policyReply.handoff ?? null,
+            intent,
+            source: "rules",
+          };
+        }
+      }
+    }
+  }
+
   if (intent === "greeting") {
     const stockCount = products.filter((product) => product.inventory > 0).length;
     const topPick = bestRated(products.filter((product) => product.inventory > 0), 1)[0];
@@ -916,7 +1614,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       ? ` If you want a starting point, ${topPick.title} is our best-rated piece at ${dollars(topPick.price)}.`
       : "";
     return empty(
-      `Hi, welcome to ${storeName}. I can search the ${stockCount} products we have in stock, check a price or size, explain shipping and returns, or look up an order. We currently carry ${shelves}.${pickLine}`,
+      `${openingSentence("smalltalk", "greeting", input.history)} Welcome to ${storeName}. I can search the ${stockCount} products we have in stock, check a price or size, explain shipping and returns, or look up an order. We currently carry ${shelves}.${pickLine}`,
       suggestionsFor("Best rated products", "What ships free?", "Track my order"),
       {
         actions: [actionsPrompt("Find a gift", "Help me find a gift"), actionsLink("Browse everything", "/products")],
@@ -925,14 +1623,18 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   }
 
   if (intent === "thanks") {
-    return empty("Happy to help. Anything else you'd like to look at?", DEFAULT_SUGGESTIONS, {
+    const acknowledgement = renderNlg(
+      { act: "thanks", seed: "thanks", question: "Anything else you'd like to look at?" },
+      recentOpeners(input.history),
+    ).text;
+    return empty(acknowledgement, DEFAULT_SUGGESTIONS, {
       actions: [actionsLink("Keep shopping", "/products")],
     });
   }
 
   if (intent === "identity") {
     return empty(
-      `I'm ${storeName}'s shopping assistant. I answer from this store's own catalogue and policies — I can't browse the wider web, and I won't guess at a price or a delivery date I don't have. For anything I can't resolve, ${settings.supportEmail} reaches a person.`,
+      `${openingSentence("answer", "identity", input.history)} I'm ${storeName}'s shopping assistant. I answer from this store's own catalogue and policies — I can't browse the wider web, and I won't guess at a price or a delivery date I don't have. For anything I can't resolve, ${settings.supportEmail} reaches a person.`,
       suggestionsFor("What can you do?", "Shipping details", "Returns policy"),
       { handoff: { email: settings.supportEmail, subject: "Question from the shop assistant" }, actions: SUPPORT_ACTIONS(settings.supportEmail) },
     );
@@ -1148,10 +1850,127 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
     }
   }
 
+  /*
+   * Price negotiation is answered before any pronoun resolution: "can you do it cheaper for me"
+   * carries an "it", and reading that as a request for a product card would bury the real answer.
+   * The store sets its prices, so no discount can be offered; what can be offered is the genuine
+   * cheaper alternative to what the shopper was looking at, from the same machinery a "cheaper"
+   * follow-up uses.
+   */
+  if (HAGGLE.test(lower)) {
+    const refusal = "Prices are set by the store, so I can't discount them.";
+    if (!context) {
+      return empty(
+        `${refusal} Tell me what you're looking at and your budget, and I'll find the lowest-priced real option that fits.`,
+        suggestionsFor("Anything under $50?", "Best rated products", "Shipping details"),
+        { actions: [actionsLink("Browse everything", "/products")] },
+      );
+    }
+    const answer = cheaperAnswer(context, products);
+    return {
+      reply: `${refusal} ${answer.sentence}`,
+      products: answer.products.map(toAssistantProduct),
+      suggestions: suggestionsFor("Anything cheaper?", "Best rated products", "Shipping details"),
+      actions: [actionsLink("Browse everything", "/products")],
+      handoff: null,
+      intent,
+      source: "rules",
+    };
+  }
+
+  /*
+   * References resolve against what the shopper was actually shown, never against a fresh
+   * ranking: "the second one" is the second card of the last display, "it" is the most salient
+   * product still in the conversation (decayed across turns), and when there is nothing to point
+   * at, or the pointer is out of range, the assistant asks a short question naming the real
+   * options it does have. A message carrying product words is a search, not a reference, so it
+   * never reaches here: a clear request is never deflected into a question.
+   */
+  const dialogueState = buildDialogueState(input.history, products);
+  const resolvedReference = dialogueState
+    ? resolveReference(message, {
+        turn: dialogueState.turn,
+        shown: dialogueState.displayed,
+        mentioned: dialogueState.mentioned,
+        cartIds: [],
+      })
+    : ({ kind: "none" } as Reference);
+  const referenceOptions = dialogueState?.displayedProducts.slice(0, 3) ?? [];
+  // One option cannot be chosen between, so the question asks about that product alone; two or
+  // more ask which of them was meant, naming every real title the conversation actually showed.
+  const clarifyQuestion = () => {
+    const titles = referenceOptions.map((product) => product.title);
+    if (titles.length === 1) return `Did you mean ${titles[0]}?`;
+    return `Which one did you mean, ${joinListing(titles, "or")}?`;
+  };
+  const clarifyReference = () =>
+    empty(
+      referenceOptions.length === 0
+        ? "I haven't shown you any products yet, so I can't tell which one you mean. What are you looking for?"
+        : renderNlg(
+            { act: "clarify", seed: "clarify-reference", question: clarifyQuestion() },
+            recentOpeners(input.history),
+          ).text,
+      DEFAULT_SUGGESTIONS,
+      { actions: referenceOptions.slice(0, 2).map((product) => actionsLink(`View ${product.title}`, `/products/${product.slug}`)) },
+    );
+
+  if (intent !== "compare" && isReferenceOnly(message) && ORDINAL_LIKE.test(message)) {
+    if (resolvedReference.kind === "ordinal") {
+      const target = products.find((product) => product.id === resolvedReference.ids[0]);
+      if (target) return detailAnswer(target, intent, STOCK_QUESTION.test(lower));
+    }
+    // Out of range, or nothing has been shown yet: ask instead of counting from a fresh ranking.
+    return clarifyReference();
+  }
+
+  // "Show me more like that" is a request for further options, not a question about the one card
+  // already on screen, so it must reach the MORE_LIKE follow-up below instead of the pronoun branch.
+  if (
+    intent !== "compare" &&
+    !MORE_LIKE.test(lower) &&
+    isReferenceOnly(message) &&
+    PRONOUN_LIKE.test(message) &&
+    !ORDINAL_LIKE.test(message)
+  ) {
+    const target =
+      resolvedReference.kind === "pronoun" ? products.find((product) => product.id === resolvedReference.ids[0]) : undefined;
+    // Nothing behind the pronoun, or two candidates the conversation cannot separate: ask, with
+    // the real options, rather than inventing or coin-tossing a product.
+    if (!target || !dialogueState || pronounReadIsUncertain(dialogueState)) return clarifyReference();
+    return detailAnswer(target, intent, STOCK_QUESTION.test(lower));
+  }
+
+  /*
+   * "What about the other one?" with exactly two products in play means the one that was not just
+   * referenced, which is the second card of the last display. That is the same rule the action
+   * layer applies before an add, so a read-only question and a cart request agree. With one card
+   * there is no other, and with three or more the phrase is genuinely ambiguous, so both ask with
+   * the real titles instead of picking.
+   */
+  if (intent !== "compare" && /\bother\s+one\b/.test(lower) && isReferenceOnly(message)) {
+    const displayed = dialogueState?.displayedProducts ?? [];
+    if (displayed.length === 2) return detailAnswer(displayed[1], intent, STOCK_QUESTION.test(lower));
+    if (dialogueState && dialogueState.mentioned.length === 2) {
+      const [, otherId] = rankBySalience(dialogueState.mentioned, dialogueState.turn);
+      const other = products.find((product) => product.id === otherId);
+      if (other) return detailAnswer(other, intent, STOCK_QUESTION.test(lower));
+    }
+    return clarifyReference();
+  }
+
   if (intent === "price_stock") {
     const matches = rankProducts(products, { keywords, category: hint, maxPriceCents: maxPrice, limit: 1 });
     if (matches.length === 0) {
-      const label = keywords.length > 0 ? keywords.join(" ") : "that";
+      // A colour or size is an attribute the catalogue does not record, not a product it fails to
+      // stock, so it is answered honestly instead of being quoted back as a missing SKU.
+      const attribute = attributeKindOf(keywords);
+      if (attribute) {
+        return isAttributeReference(message, keywords)
+          ? attributeReferenceAnswer(attribute, context, intent)
+          : attributeAnswer(attribute, context, intent);
+      }
+      const label = missingTerm(keywords, false);
       return empty(
         `I can't find ${label} in our catalogue, so we don't stock it. We do carry ${categoryList(categories)}.`,
         categorySuggestions(categories),
@@ -1189,12 +2008,42 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   }
 
   // A bare "yes", "no" or "I don't like those" is a conversational turn, not a product word.
-  // Without pending-question state the honest answer acknowledges it and asks one clarifying
-  // question; quoting the token back as a missing SKU is nonsense.
+  // A "yes" first answers the question the assistant actually asked, when that question is one of
+  // the recognised shapes above and can be answered from the catalogue; anything else acknowledges
+  // the turn and asks one clarifying question. Quoting the token back as a missing SKU is nonsense.
   const bare = lower.replace(/[\u2019]/g, "'").replace(/[^a-z' ]/g, " ").replace(/\s+/g, " ").trim();
+  if (BARE_AFFIRMATION.test(bare)) {
+    const question = lastAssistantQuestion(input.history)?.toLowerCase() ?? "";
+    if (question !== "" && OFFER_SUGGESTIONS.test(question)) {
+      const picks = bestRated(products.filter((product) => product.inventory > 0), 3);
+      if (picks.length > 0) {
+        return {
+          reply: `Our best-rated picks right now are ${listJoin(picks.map(ratedLine))}.`,
+          products: picks.map(toAssistantProduct),
+          suggestions: suggestionsFor("Anything under $50?", "What's in my cart", "Shipping details"),
+          actions: [actionsLink("Browse everything", "/products")],
+          handoff: null,
+          intent,
+          source: "rules",
+        };
+      }
+    }
+    if (question !== "" && OFFER_CHEAPER.test(question) && context) {
+      const answer = cheaperAnswer(context, products);
+      return {
+        reply: answer.sentence,
+        products: answer.products.map(toAssistantProduct),
+        suggestions: suggestionsFor("Anything cheaper?", "Best rated products", "Shipping details"),
+        actions: [actionsLink("Browse everything", "/products")],
+        handoff: null,
+        intent,
+        source: "rules",
+      };
+    }
+  }
   if (BARE_AFFIRMATION.test(bare) || BARE_NEGATION.test(bare)) {
     return empty(
-      `Understood. I can search the catalogue, check a price or stock, explain shipping and returns, or look up an order. What would you like me to look for?`,
+      `${openingSentence("answer", "acknowledgement", input.history)} I can search the catalogue, check a price or stock, explain shipping and returns, or look up an order. What would you like me to look for?`,
       DEFAULT_SUGGESTIONS,
       { actions: [actionsLink("Browse everything", "/products")] },
     );
@@ -1202,46 +2051,68 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
 
   /* ------------------------- conversational follow-ups ------------------------ */
 
-  const ordinal = ordinalIndex(message);
-  if (ordinal !== null && context) {
-    const ranked = rankProducts(products, {
-      keywords: context.keywords,
-      category: context.category,
-      maxPriceCents: context.maxPriceCents,
-      limit: 3,
-    });
-    const pick = ranked[ordinal] ?? ranked[0];
-    if (pick) {
-      return {
-        reply: `${pick.title} is ${pricePhrase(pick)}, rated ${pick.rating.toFixed(1)} from ${pick.reviews.toLocaleString("en-US")} reviews.${stockSentence(pick)}`,
-        products: [toAssistantProduct(pick)],
-        suggestions: suggestionsFor("Show similar products", "Anything cheaper?", "Shipping details"),
-        actions: [actionsLink(`View ${pick.title}`, `/products/${pick.slug}`)],
-        handoff: null,
-        intent,
-        source: "rules",
-      };
-    }
+  // A cheaper request with nothing to compare against still has an honest answer: the
+  // lowest-priced real pieces in the store, named with their real prices. This is the path a
+  // suggestion chip takes when it is clicked cold, and it must never fall through to a blurb.
+  if (CHEAPER.test(lower) && !context) {
+    // A budget named in the same message still governs what can be offered.
+    const affordable = maxPrice == null ? products : products.filter((product) => product.price <= maxPrice);
+    const cheapest = [...(affordable.length > 0 ? affordable : products)]
+      .sort((a, b) => (a.price !== b.price ? a.price - b.price : b.rating - a.rating))
+      .slice(0, 3);
+    const listing = listJoin(cheapest.map(productLine));
+    return {
+      reply:
+        affordable.length > 0
+          ? `I don't have a previous item to compare with, so here are the lowest-priced pieces in the store${maxPrice != null ? ` under ${dollars(maxPrice)}` : ""}: ${listing}.`
+          : `Nothing I have is under ${dollars(maxPrice as number)}, so the lowest-priced pieces are ${listing}.`,
+      products: cheapest.map(toAssistantProduct),
+      suggestions: suggestionsFor("Best rated products", "Anything under $50?", "Shipping details"),
+      actions: [actionsLink("Browse everything", "/products")],
+      handoff: null,
+      intent,
+      source: "rules",
+    };
   }
 
-  if ((CHEAPER.test(message.toLowerCase()) || MORE_LIKE.test(message.toLowerCase())) && context) {
-    const cheaper = CHEAPER.test(message.toLowerCase());
-    const ceiling = cheaper ? context.maxPriceCents : null;
+  // Cheaper than what was just shown, or an honest statement about the real lowest price when
+  // nothing qualifies. The same machinery answers a haggling turn above.
+  if (CHEAPER.test(lower) && context) {
+    const answer = cheaperAnswer(context, products);
+    return {
+      reply: answer.sentence,
+      products: answer.products.map(toAssistantProduct),
+      suggestions: suggestionsFor("Anything cheaper?", "Best rated products", "Shipping details"),
+      actions: [actionsLink("Browse everything", "/products")],
+      handoff: null,
+      intent,
+      source: "rules",
+    };
+  }
+
+  if (MORE_LIKE.test(lower) && context) {
     const ranked = rankProducts(products, {
       keywords: context.keywords,
       category: context.category,
-      maxPriceCents: ceiling,
+      maxPriceCents: null,
       limit: 12,
     });
-    const reference = context.shown.length > 0 ? Math.min(...context.shown.map((product) => product.price)) : null;
-    const pool = cheaper && reference != null ? ranked.filter((product) => product.price < reference) : ranked;
-    const picks = (pool.length > 0 ? pool : ranked).slice(0, 3);
+    // "More like that" asks for further options, so cards already on screen are not offered back.
+    // When the earlier words turn up nothing new, the department the shopper was browsing is the
+    // honest widening: it is still the catalogue's own rows, never a guess at a similar product.
+    const shown = new Set(context.shown.map((product) => product.id));
+    const further = ranked.filter((product) => !shown.has(product.id));
+    const anchor = context.shown[context.shown.length - 1];
+    const department =
+      anchor != null ? bestRated(products.filter((product) => product.category === anchor.category && !shown.has(product.id)), 3) : [];
+    const picks = (further.length > 0 ? further : department.length > 0 ? department : ranked).slice(0, 3);
     if (picks.length > 0) {
       const label = context.keywords.length > 0 ? context.keywords.join(" ") : "that";
       return {
-        reply: cheaper
-          ? `Here's what costs less than what I showed you for ${label}: ${listJoin(picks.map(productLine))}.`
-          : `More ${label} options: ${listJoin(picks.map(productLine))}.`,
+        reply: renderNlg(
+          { act: "recommend", seed: "more-options", facts: [{ label: `More ${label} options`, value: joinListing(picks.map(productLine)) }] },
+          recentOpeners(input.history),
+        ).text,
         products: picks.map(toAssistantProduct),
         suggestions: suggestionsFor("Anything cheaper?", "Best rated products", "Shipping details"),
         actions: [actionsLink("Browse everything", "/products")],
@@ -1272,9 +2143,7 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
           { actions: [actionsLink("Browse everything", "/products")] },
         );
       }
-      const lines = picks.map(
-        (product) => `${product.title} at ${dollars(product.price)} (${product.rating.toFixed(1)} from ${product.reviews.toLocaleString("en-US")} reviews)`,
-      );
+      const lines = picks.map(ratedLine);
       return {
         reply: `Our best-rated picks right now are ${listJoin(lines)}.`,
         products: picks.map(toAssistantProduct),
@@ -1286,27 +2155,81 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
       };
     }
     return empty(
-      `I can help with product search, prices and stock, shipping, returns, discounts or order tracking. Try a category like ${categories[0]?.name ?? "Audio"}, or tell me your budget.`,
+      `${openingSentence("answer", "capability", input.history)} I can help with product search, prices and stock, shipping, returns, discounts or order tracking. Try a category like ${categories[0]?.name ?? "Audio"}, or tell me your budget.`,
       DEFAULT_SUGGESTIONS,
       { actions: [actionsLink("Browse everything", "/products")] },
     );
   }
 
+  /*
+   * A bare budget mid-conversation ("how about under 50?") is a ceiling on what the shopper was
+   * already browsing, not a fresh store-wide search. When the previous request named a category or
+   * keywords, that context is applied with the ceiling; when nothing in it fits, the answer says so
+   * instead of showing products from unrelated departments. A budget with no context at all is
+   * left to the ordinary search below, exactly as before.
+   */
+  if (
+    maxPrice != null &&
+    keywords.length === 0 &&
+    hint == null &&
+    context != null &&
+    (context.category != null || context.keywords.length > 0)
+  ) {
+    const scope = context.category != null ? `in ${context.category}` : `for ${context.keywords.join(" ")}`;
+    const picks = rankProducts(products, {
+      keywords: context.keywords,
+      category: context.category,
+      maxPriceCents: maxPrice,
+      limit: 3,
+    });
+    if (picks.length === 0) {
+      return empty(
+        `Nothing ${scope} is under ${dollars(maxPrice)}, so I can't show you one there.${budgetCaveat(budget)}`,
+        DEFAULT_SUGGESTIONS,
+        { actions: [actionsLink("Browse everything", "/products")] },
+      );
+    }
+    return {
+      reply: renderNlg(
+        {
+          act: "recommend",
+          seed: "budget-context",
+          facts: [{ label: `Options ${scope} under ${dollars(maxPrice)}`, value: joinListing(picks.map(productLine)) }],
+        },
+        recentOpeners(input.history),
+      ).text,
+      products: picks.map(toAssistantProduct),
+      suggestions: suggestionsFor("Anything cheaper?", "Best rated products", "Shipping details"),
+      actions: [actionsLink("Browse everything", "/products")],
+      handoff: null,
+      intent,
+      source: "rules",
+    };
+  }
+
   // Product search.
   const matches = rankProducts(products, { keywords, category: hint, maxPriceCents: maxPrice, limit: 3 });
   if (matches.length === 0) {
+    // An unmatched colour or size is missing data about an attribute, not a missing product, and
+    // "the small one" is a reference this catalogue cannot resolve. Both answer honestly.
+    const attribute = attributeKindOf(keywords);
+    if (attribute) {
+      return isAttributeReference(message, keywords)
+        ? attributeReferenceAnswer(attribute, context, intent)
+        : attributeAnswer(attribute, context, intent);
+    }
     // Never quote a conversational token back as a missing SKU: a message that only talks about
     // the conversation (or is contraction residue like the "re" in "you're") gets an honest
     // capability answer instead of "nothing matches re conversational assistance".
     const contentWords = keywords.filter((word) => !CONTRACTION_RESIDUE.has(word));
     if (contentWords.length > 0 && contentWords.every((word) => META_WORDS.has(stem(word)))) {
       return empty(
-        `I'm ${storeName}'s shopping assistant, so I stick to what this catalogue and our policies actually say. I can search products, check a price or stock, explain shipping and returns, or look up an order. What would you like me to look at?`,
+        `${openingSentence("answer", "capability-meta", input.history)} I'm ${storeName}'s shopping assistant, so I stick to what this catalogue and our policies actually say. I can search products, check a price or stock, explain shipping and returns, or look up an order. What would you like me to look at?`,
         DEFAULT_SUGGESTIONS,
         { actions: [actionsLink("Browse everything", "/products")] },
       );
     }
-    const label = keywords.length > 0 ? `"${keywords.join(" ")}"` : "that";
+    const label = missingTerm(keywords, true);
     const budget = maxPrice != null ? ` under ${dollars(maxPrice)}` : "";
     const opening =
       intent === "search" && /\b(do you (?:have|sell|stock|carry)|is there|are there|looking for)\b/.test(message.toLowerCase())
@@ -1318,10 +2241,23 @@ export function answerAssistant(input: AssistantInput): AssistantReply {
   }
 
   const top = matches[0];
+  const listing = renderNlg(
+    {
+      act: "recommend",
+      seed: "product-listing",
+      facts: [
+        {
+          label: maxPrice != null ? `Options under ${dollars(maxPrice)}` : "Options",
+          value: joinListing(matches.map(productLine)),
+        },
+      ],
+    },
+    recentOpeners(input.history),
+  ).text;
   const reply =
     matches.length === 1
       ? `${top.title}: ${pricePhrase(top)}, rated ${top.rating.toFixed(1)} from ${top.reviews.toLocaleString("en-US")} reviews.${stockSentence(top)}`
-      : `${maxPrice != null ? `Here's what fits under ${dollars(maxPrice)}` : "Here's what I found"}: ${listJoin(matches.map(productLine))}.${budgetCaveat(budget)}`;
+      : `${listing}${budgetCaveat(budget)}`;
 
   return {
     reply,

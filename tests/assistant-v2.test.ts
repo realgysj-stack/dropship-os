@@ -80,11 +80,24 @@ describe("conversation context", () => {
     expect(result.reply).toContain("cheaper option");
   });
 
-  it("resolves an ordinal follow-up to a specific product", () => {
-    const history = [{ role: "user" as const, text: "headphones under $500" }];
+  it("resolves an ordinal follow-up against the products the assistant actually showed", () => {
+    const first = productBySlug("aurora-anc-headphones");
+    const second = productBySlug("pulse-mini-earbuds");
+    const history = [
+      { role: "user" as const, text: "headphones under $500" },
+      { role: "assistant" as const, text: `Here are some options: ${first.title}, and ${second.title}.` },
+    ];
     const result = answerAssistant({ message: "the second one", history });
     expect(result.products.length).toBe(1);
+    expect(result.products[0].slug).toBe(second.slug);
     expect(result.reply).toMatch(/rated/i);
+  });
+
+  it("asks instead of guessing when an ordinal arrives with nothing shown", () => {
+    const history = [{ role: "user" as const, text: "headphones under $500" }];
+    const result = answerAssistant({ message: "the second one", history });
+    expect(result.products.length).toBe(0);
+    expect(result.reply.toLowerCase()).toContain("haven't shown you any products");
   });
 
   it("ignores history that carries no shopping signal", () => {

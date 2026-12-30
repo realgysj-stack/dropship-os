@@ -195,6 +195,69 @@ rewrote trailing base64 characters, which can decode to identical bytes) so the 
   deployment sets TRUST_PROXY_HEADERS, while global and per-cart caps still bound spend.
 - A price swap between two products inside a single undivided clause is not detected; cross-clause
   and cross-sentence swaps are.
-- The rules-only path still resolves an ordinal by re-ranking a fresh search, unlike the planner.
+- The rules-only path now resolves ordinals and pronouns against the products a reply actually
+displayed, via `src/lib/dialogue.ts`, rather than re-ranking a fresh search.
 - Product titles reach the model as quoted plain text; claims drawn from them are validated, so an
   instruction inside a title cannot be acted on as policy.
+
+## Wave 4 — conversational assistant (December 2026)
+
+Goal: make the assistant conversational rather than a keyword lookup, without letting it invent
+anything. Every module below is covered by its own tests, and the engine wiring is exercised through
+`answerAssistant` against the seeded catalogue.
+
+| agent | scope | files | status |
+| --- | --- | --- | --- |
+| m1_semantic | BM25, hashed n-gram vectors, cosine, RRF | lib/semantic.ts | done |
+| m2_dialogue | Bayesian intent belief, entropy, salience decay, reference resolution | lib/dialogue.ts | done |
+| m3_nlg | seeded surface realisation, nine acts, digit self-check | lib/nlg.ts | done |
+| b1_cart_actions | deterministic add-to-cart without a model | lib/assistant-actions.ts | done |
+| b2_relevance | two-tier relevance so a category hint cannot pad a reply | lib/assistant.ts | done |
+| i1_engine_semantic | fuse lexical and vector retrieval into ranking; resolve references from dialogue state | lib/assistant.ts | done |
+| e1_eval_harness | measured retrieval and intent floors, grounding and determinism checks | tests | done |
+| n2_nlg_wiring | opener variety with no repeat inside three turns | lib/assistant.ts, lib/nlg.ts | done |
+| t1_transcript_replay | read-only replay of the reported live transcript and conversational probes | none | done |
+| q1_conversational_repair | cheaper exhaustion, bare affirmation, stock answers, more-like, comparative recommendation, haggling, thanks wording | lib/assistant.ts, lib/nlg.ts | done |
+| q2_ellipsis_grounding | attribute honesty, elliptical follow-ups, echo clamp, purchase history, two-clause answers | lib/assistant.ts | done |
+| r1_action_continuation | objectless add asks instead of guessing; "the other one" resolution | lib/assistant-actions.ts | done |
+
+Measured on the eval harness: retrieval MRR@5 0.967 and recall@5 1.000 against floors of 0.75 and
+0.90; intent classification 1.000 on labelled evidence against a floor of 0.85, with zero
+safety-sensitive high-confidence errors. Generation was checked for supplied-only digits, one
+question mark at most, no exclamation marks, determinism under a fixed seed and no repeated opener
+inside the recent window.
+
+Baseline before the wave: 387 tests passing (29 files). After: 638 tests passing (40 files), 0
+skipped, typecheck clean, Next build and Vite build clean.
+
+### Defects found by replaying the live transcript, and fixed
+
+- A product-list reply could pad a category hint with unrelated items; relevance is now tiered.
+- "add to my cart" produced a cart dump instead of acting; cart intents are now decided
+  deterministically before any model is consulted.
+- "anything cheaper?" returned the capability blurb when nothing cheaper existed.
+- A bare "yes" ignored the question the assistant had just asked.
+- "is it in stock?" about a shown product never mentioned stock.
+- "show me more like that" restated the same product.
+- "which is better for the gym" was read as a product search.
+- A colour question claimed the store does not stock the colour, when the catalogue records no
+  colour at all.
+- Elliptical follow-ups ("and cheaper ones?", "the other one", "the small one") were read as fresh
+  keyword searches.
+- An objectless add after an add showed the cart rather than asking what to add.
+- A 4000-character message was echoed back inside the reply.
+
+### Limitations this wave did not remove
+
+- The model-backed planner path is unverified in this environment: no provider key was configured,
+  so every claim above about behaviour comes from the deterministic engine.
+- The catalogue stores no colour or size attribute on products or variants, so attribute questions can
+  only be answered honestly as "not recorded", never resolved.
+- There is no purchase-history concept; past purchases can only be looked up with an order number and
+  the checkout email.
+- Two-clause answers are deliberately limited to one policy clause plus one price or stock clause.
+  Other multi-intent messages still answer the dominant intent only.
+- Semantic promotion returns at most one product per ask, by design, to avoid padding; broader
+  paraphrase recall would need a wider promotion set with its own precision tests.
+- Retrieval numbers are measured on a small seeded catalogue (14 active products), so they are honest
+  for this data but not evidence of large-catalogue behaviour.
