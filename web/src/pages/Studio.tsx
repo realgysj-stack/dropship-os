@@ -135,7 +135,17 @@ function StudioLocked() {
 type SaveState = { status: "idle" | "saving" | "saved" | "error"; message?: string };
 
 function makeVegaShopUpgrade(layout: StoreLayout): StoreLayout {
-  const sections = layout.sections.map((section) => ({ ...section, props: { ...section.props } }));
+  const sections = layout.sections.map((section) => {
+    const props = { ...section.props };
+    if (section.type === "hero" && typeof props.description === "string" && props.description.includes("Choose the tab that matches what you want.")) {
+      props.subtitle = "Original creator merch and curated supplier finds, brought together.";
+      props.description = "Explore the dedicated Merch collection, then browse Dropshipping for products fulfilled by connected suppliers.";
+    }
+    if (section.type === "richText" && props.title === "Two ways to shop." && typeof props.body === "string" && props.body.includes("Choose Merch for original VegaShops products")) {
+      props.body = "Merch is where you will find original VegaShops products and creator designs. The Dropshipping shelf is separate and contains products fulfilled by connected suppliers. Browse each collection below. Dropshipping items appear once suppliers are connected and listings are added.";
+    }
+    return { ...section, props };
+  });
   const usedIds = new Set(sections.map((section) => section.id));
   const makeId = (base: string) => {
     let candidate = base;
@@ -179,6 +189,7 @@ function makeVegaShopUpgrade(layout: StoreLayout): StoreLayout {
   return {
     ...layout,
     theme: { ...layout.theme, accent: "#ff8125", mode: "dark", backgroundEffect: "ignacio-flame" },
+    chrome: { ...layout.chrome, showChannelSwitcher: false },
     sections,
   };
 }
@@ -207,7 +218,7 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
       const count = error instanceof ApiError && error.fieldErrors ? Object.keys(error.fieldErrors).length : 0;
       setSave({ status: "error", message: count > 1 ? `${errorMessage(error)} ${count} fields need a look.` : errorMessage(error) });
     }
-  }, [token, data.store.themeColor, save.status]);
+  }, [token, save.status]);
 
   const onSave = useCallback(async () => {
     setSave({ status: "saving" });
