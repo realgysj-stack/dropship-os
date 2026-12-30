@@ -55,19 +55,17 @@ export function ProductPage({ slug, shop }: { slug: string; shop?: string | null
     );
   }
 
-  return <ProductView key={product.data.slug} product={product.data} addItem={addItem} shopSlug={shopSlug ?? null} shopName={shopName} />;
+  return <ProductView key={product.data.slug} product={product.data} addItem={addItem} shopSlug={shopSlug ?? null} />;
 }
 
 function ProductView({
   product,
   addItem,
   shopSlug,
-  shopName,
 }: {
   product: ProductDetail;
   addItem: ReturnType<typeof useCart>["addItem"];
   shopSlug: string | null;
-  shopName: string;
 }) {
   const gallery = useMemo(() => {
     const list = [product.hero, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean);
@@ -121,10 +119,7 @@ function ProductView({
       <div className="shell">
         <Breadcrumb
           items={[
-            { label: "Home", to: "/" },
-            shopSlug
-              ? { label: shopName || shopSlug, to: `/${shopSlug}?channel=${product.channel}` }
-              : { label: "Shops", to: "/shops" },
+            { label: "Home", to: shopSlug ? `/${shopSlug}` : "/" },
             shopSlug
               ? { label: product.category, to: `/${shopSlug}?channel=${product.channel}&category=${encodeURIComponent(product.category)}` }
               : { label: product.category },
@@ -288,12 +283,6 @@ function ProductView({
                 </p>
               </div>
             ) : null}
-
-            <ul className="pdp-assurances">
-              <li>Free shipping over {money(7500)}</li>
-              <li>30-day returns, unused and boxed</li>
-              <li>Dispatched within 24 hours</li>
-            </ul>
 
             <div className="pdp-copy">
               <h2 className="pdp-h2">The details</h2>

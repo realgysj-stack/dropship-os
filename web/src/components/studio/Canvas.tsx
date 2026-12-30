@@ -1,6 +1,7 @@
 import { useEffect, useState, type DragEvent } from "react";
 import type { Product, PublicStore } from "../../lib/types";
 import { StorefrontRenderer, type SectionEditor } from "../storefront/StorefrontRenderer";
+import { StoreChromeView } from "../StoreChromeView";
 import type { LayoutEditor } from "./use-layout-editor";
 import { activeDrag, beginDrag, dropSideFor, endDrag, landingIndex, leftTarget, type DropSide } from "./drag";
 import { SECTION_BY_TYPE } from "./section-catalogue";
@@ -168,26 +169,36 @@ export function Canvas({
           </span>
         )}
         <div role="region" aria-label="Page preview">
-          {hasVisibleSections ? (
-            <StorefrontRenderer
-              layout={editor.layout}
-              store={store}
-              products={products}
-              categories={categories}
-              mode="preview"
-              editor={sectionEditor}
-              onNavigate={() => undefined}
-            />
-          ) : (
-            <div
-              className={`st-canvas-empty${emptyOver ? " is-drop" : ""}`}
-              onDragOver={onEmptyOver}
-              onDragLeave={onEmptyLeave}
-              onDrop={onEmptyDrop}
-            >
-              <p className="st-canvas-empty-title">Drop an element here</p>
-            </div>
-          )}
+          <StoreChromeView
+            slug={store.slug}
+            store={store}
+            chrome={editor.layout.chrome}
+            itemCount={0}
+            mode={editor.layout.theme.mode}
+            accent={editor.layout.theme.accent || store.themeColor}
+            preview
+          >
+            {hasVisibleSections ? (
+              <StorefrontRenderer
+                layout={editor.layout}
+                store={store}
+                products={products}
+                categories={categories}
+                mode="preview"
+                editor={sectionEditor}
+                onNavigate={() => undefined}
+              />
+            ) : (
+              <div
+                className={`st-canvas-empty${emptyOver ? " is-drop" : ""}`}
+                onDragOver={onEmptyOver}
+                onDragLeave={onEmptyLeave}
+                onDrop={onEmptyDrop}
+              >
+                <p className="st-canvas-empty-title">Drop an element here</p>
+              </div>
+            )}
+          </StoreChromeView>
         </div>
       </div>
       {placement ? <PlacementPreview placement={placement} /> : null}

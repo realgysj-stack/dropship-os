@@ -401,9 +401,18 @@ export type FreeformNode = {
 };
 export type FreeformDocument = { version: 1; nodes: FreeformNode[] };
 
+export type StorefrontChromeLink = { label: string; href: string };
+export type StorefrontChrome = {
+  headerLinks: StorefrontChromeLink[];
+  footerLinks: StorefrontChromeLink[];
+  footerNote: string;
+  showCart: boolean;
+};
+
 export type StoreLayout = {
   version: number;
   theme: LayoutTheme;
+  chrome: StorefrontChrome;
   sections: LayoutSection[];
 };
 

@@ -349,6 +349,122 @@ function ThemeGroup({ editor }: { editor: LayoutEditor }) {
   );
 }
 
+
+function ChromeLinksField({
+  editor,
+  group,
+  title,
+  description,
+}: {
+  editor: LayoutEditor;
+  group: "headerLinks" | "footerLinks";
+  title: string;
+  description: string;
+}) {
+  const id = useId();
+  const links = editor.layout.chrome[group];
+
+  return (
+    <fieldset className="st-chrome-links">
+      <legend>{title}</legend>
+      <p className="st-help">{description}</p>
+      {links.map((link, index) => (
+        <div className="st-chrome-link" key={`${group}-${index}`}>
+          <label className="st-chrome-link-field">
+            <span>Label</span>
+            <input
+              className="st-input"
+              type="text"
+              maxLength={36}
+              value={link.label}
+              aria-label={`${title} link ${index + 1} label`}
+              onChange={(event) => editor.updateChromeLink(group, index, "label", event.target.value)}
+            />
+          </label>
+          <label className="st-chrome-link-field">
+            <span>Destination</span>
+            <input
+              className="st-input"
+              type="text"
+              value={link.href}
+              aria-label={`${title} link ${index + 1} destination`}
+              placeholder="/your-shop?channel=merch or https://example.com"
+              onChange={(event) => editor.updateChromeLink(group, index, "href", event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="st-btn st-chrome-remove"
+            onClick={() => editor.removeChromeLink(group, index)}
+          >
+            Remove link
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="st-btn"
+        disabled={links.length >= 6}
+        onClick={() => editor.addChromeLink(group)}
+      >
+        Add {title.toLowerCase().replace(" links", " link")}
+      </button>
+      <span className="st-count">{links.length}/6</span>
+      <span className="sr-only" id={id}>{title}</span>
+    </fieldset>
+  );
+}
+
+function StoreChromeGroup({ editor }: { editor: LayoutEditor }) {
+  const baseId = useId();
+  const cartId = `${baseId}-cart`;
+  const noteId = `${baseId}-note`;
+
+  return (
+    <details className="st-group" open>
+      <summary>Store header & footer</summary>
+      <p className="st-help">
+        These controls are shared by the live store and this preview. Leave the header links empty for a clean brand-and-cart header. The Merch / Shop switch stays in one place below the header.
+      </p>
+      <ChromeLinksField
+        editor={editor}
+        group="headerLinks"
+        title="Header links"
+        description="Add your own collections, About page, contact page or social links. Up to six."
+      />
+      <ChromeLinksField
+        editor={editor}
+        group="footerLinks"
+        title="Footer links"
+        description="Choose which helpful store links appear at the bottom. Nothing is inserted automatically."
+      />
+      <div className="st-field">
+        <label htmlFor={cartId}>Show cart in the header</label>
+        <input
+          id={cartId}
+          className="st-switch"
+          type="checkbox"
+          checked={editor.layout.chrome.showCart}
+          onChange={(event) => editor.updateChrome({ showCart: event.target.checked })}
+        />
+      </div>
+      <div className="st-field">
+        <label htmlFor={noteId}>Footer note</label>
+        <textarea
+          id={noteId}
+          className="st-input st-textarea"
+          rows={3}
+          maxLength={240}
+          placeholder="A short note in your own brand voice."
+          value={editor.layout.chrome.footerNote}
+          onChange={(event) => editor.updateChrome({ footerNote: event.target.value })}
+        />
+        <span className="st-count">{editor.layout.chrome.footerNote.length}/240</span>
+      </div>
+    </details>
+  );
+}
+
 export function Inspector({ editor }: { editor: LayoutEditor }) {
   const section = editor.selected;
 
@@ -359,6 +475,7 @@ export function Inspector({ editor }: { editor: LayoutEditor }) {
           Select a section on the page to edit it, or add one from the elements panel.
         </p>
         <ThemeGroup editor={editor} />
+        <StoreChromeGroup editor={editor} />
       </div>
     );
   }
@@ -391,6 +508,7 @@ export function Inspector({ editor }: { editor: LayoutEditor }) {
 
       <SectionGroup editor={editor} section={section} />
       <ThemeGroup editor={editor} />
+      <StoreChromeGroup editor={editor} />
     </div>
   );
 }

@@ -27,6 +27,43 @@ describe("store layout validation", () => {
     expect(layout.version).toBe(layoutLib.LAYOUT_VERSION);
     expect(layout.sections).toEqual([]);
     expect(layout.theme).toEqual(layoutLib.DEFAULT_LAYOUT_THEME);
+    expect(layout.chrome).toEqual({
+      headerLinks: [],
+      footerLinks: [],
+      footerNote: "",
+      showCart: true,
+    });
+  });
+
+  it("validates and saves merchant-owned header and footer links", () => {
+    const result = layoutLib.validateLayout({
+      chrome: {
+        headerLinks: [{ label: "Our story", href: "#story" }],
+        footerLinks: [{ label: "Shipping", href: "/policies/shipping" }],
+        footerNote: "Thanks for visiting.",
+        showCart: false,
+      },
+      sections: [],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.layout.chrome.headerLinks).toEqual([{ label: "Our story", href: "#story" }]);
+    expect(result.layout.chrome.footerLinks).toEqual([{ label: "Shipping", href: "/policies/shipping" }]);
+    expect(result.layout.chrome.footerNote).toBe("Thanks for visiting.");
+    expect(result.layout.chrome.showCart).toBe(false);
+  });
+
+  it("rejects unsafe or excessive merchant navigation links", () => {
+    const unsafe = layoutLib.validateLayout({
+      chrome: { headerLinks: [{ label: "Unsafe", href: "javascript:alert(1)" }] },
+      sections: [],
+    });
+    const excessive = layoutLib.validateLayout({
+      chrome: { footerLinks: Array.from({ length: 7 }, (_, i) => ({ label: `Link ${i}`, href: "/shops" })) },
+      sections: [],
+    });
+    expect(unsafe.ok).toBe(false);
+    expect(excessive.ok).toBe(false);
   });
 
   it("fills omitted optional props from the section defaults", () => {
@@ -122,6 +159,12 @@ describe("store layout storage", () => {
     const saved = layoutLib.saveStoreLayout(store.id, {
       sections: [hero({ title: "Northline Supply", description: "Tools that outlast the job." })],
       theme: { accent: "#123456", mode: "dark", font: "serif", radius: "round", density: "compact" },
+      chrome: {
+        headerLinks: [{ label: "Our story", href: "#story" }],
+        footerLinks: [{ label: "Shipping", href: "/policies/shipping" }],
+        footerNote: "Built for the long haul.",
+        showCart: true,
+      },
     });
     expect(saved.ok).toBe(true);
 
@@ -130,6 +173,9 @@ describe("store layout storage", () => {
     expect(read.sections[0].props.title).toBe("Northline Supply");
     expect(read.theme.accent).toBe("#123456");
     expect(read.theme.mode).toBe("dark");
+    expect(read.chrome.headerLinks).toEqual([{ label: "Our story", href: "#story" }]);
+    expect(read.chrome.footerLinks).toEqual([{ label: "Shipping", href: "/policies/shipping" }]);
+    expect(read.chrome.footerNote).toBe("Built for the long haul.");
     expect(layoutLib.hasStoreLayout(store.id)).toBe(true);
   });
 
