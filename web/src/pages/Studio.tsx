@@ -144,7 +144,7 @@ function makeVegaShopUpgrade(layout: StoreLayout, brandColor: string): StoreLayo
     usedIds.add(candidate);
     return candidate;
   };
-  const makeCatalogue = (channel: "merch" | "dropshipping", title: string, subtitle: string) => ({
+  const makeCatalogue = (channel: "merch" | "dropshipping", title: string, subtitle: string): StoreLayout["sections"][number] => ({
     id: makeId(`${channel}-products`),
     type: "catalogue",
     visible: true,
