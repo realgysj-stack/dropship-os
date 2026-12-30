@@ -158,6 +158,7 @@ function normaliseProducts(value: unknown): AssistantProduct[] {
       reviews: asCount(product.reviews),
       inventory: asCount(product.inventory),
       category: asText(product.category),
+      channel: product.channel === "dropshipping" ? "dropshipping" : "merch",
       badge: typeof product.badge === "string" ? product.badge : null,
     });
   }
