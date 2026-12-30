@@ -232,6 +232,7 @@ export function listStoreProducts(shopSlug: string, query: ProductQuery = {}): P
   if (query.category) params.set("category", query.category);
   if (query.sort) params.set("sort", query.sort);
   if (query.q) params.set("q", query.q);
+  if (query.channel) params.set("channel", query.channel);
   const suffix = params.toString();
   return request<ProductListResponse>(`/api/products${suffix ? `?${suffix}` : ""}`, {
     signal: query.signal,
