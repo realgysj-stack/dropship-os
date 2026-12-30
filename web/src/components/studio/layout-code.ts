@@ -4,7 +4,7 @@ import { SECTION_BY_TYPE, type FieldSpec } from "./section-catalogue";
 const MAX_SECTIONS = 24;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
-const DEFAULT_THEME: LayoutTheme = { accent: "", mode: "light", font: "sans", radius: "soft", density: "comfortable", contentWidth: "standard", sectionSpacing: "balanced", textScale: "normal", contrast: "standard", reduceMotion: false };
+const DEFAULT_THEME: LayoutTheme = { accent: "", mode: "light", backgroundEffect: "none", font: "sans", radius: "soft", density: "comfortable", contentWidth: "standard", sectionSpacing: "balanced", textScale: "normal", contrast: "standard", reduceMotion: false };
 const DEFAULT_CHROME: StorefrontChrome = {
   headerLinks: [],
   footerLinks: [],
