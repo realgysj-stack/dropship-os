@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import type { FreeformNode, FreeformNodeType } from "../../lib/types";
+import type { FreeformNode, FreeformNodeType } from "../../../lib/types";
 
 const NODE_TYPES = new Set<FreeformNodeType>([
   "container", "grid", "card", "heading", "text", "image", "button", "badge", "divider", "spacer", "shape",
