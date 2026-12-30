@@ -74,7 +74,7 @@ export function StoreChromeView({
   const footerLinks = Array.isArray(chrome?.footerLinks) ? chrome.footerLinks : [];
 
   return (
-    <div className="store-chrome" data-mode={mode} style={style}>
+    <div id="top" className="store-chrome" data-mode={mode} style={style}>
       <header className="shop-bar">
         <div className="shell shop-bar-inner">
           <Link
