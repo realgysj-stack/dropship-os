@@ -446,7 +446,7 @@ function StoreChromeGroup({ editor }: { editor: LayoutEditor }) {
           id={nameId}
           className="st-switch"
           type="checkbox"
-          checked={editor.layout.chrome.showStoreName}
+          checked={editor.layout.chrome.showStoreName === true}
           onChange={(event) => editor.updateChrome({ showStoreName: event.target.checked })}
         />
       </div>
@@ -456,7 +456,7 @@ function StoreChromeGroup({ editor }: { editor: LayoutEditor }) {
           id={cartId}
           className="st-switch"
           type="checkbox"
-          checked={editor.layout.chrome.showCart}
+          checked={editor.layout.chrome.showCart === true}
           onChange={(event) => editor.updateChrome({ showCart: event.target.checked })}
         />
       </div>
@@ -466,7 +466,7 @@ function StoreChromeGroup({ editor }: { editor: LayoutEditor }) {
           id={switcherId}
           className="st-switch"
           type="checkbox"
-          checked={editor.layout.chrome.showChannelSwitcher}
+          checked={editor.layout.chrome.showChannelSwitcher === true}
           onChange={(event) => editor.updateChrome({ showChannelSwitcher: event.target.checked })}
         />
       </div>
