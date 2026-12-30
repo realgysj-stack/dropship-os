@@ -14,7 +14,7 @@ export type PageBlueprint = {
   name: string;
   description: string;
   tone: string;
-  theme: Pick<StoreLayout["theme"], "accent" | "mode" | "font" | "radius" | "density"> & Partial<Pick<StoreLayout["theme"], "contentWidth" | "sectionSpacing" | "textScale" | "contrast" | "reduceMotion">>;
+  theme: Partial<StoreLayout["theme"]>;
   sections: { type: string; props?: Record<string, LayoutPropValue> }[];
 };
 
