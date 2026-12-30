@@ -14,6 +14,7 @@
  * an empty document is the honest representation of a page nobody has built yet.
  */
 import { db } from "./db";
+import { validateFreeformDocument } from "./freeform-layout";
 
 export const LAYOUT_VERSION = 1;
 
@@ -56,6 +57,7 @@ type PropSpec =
   | { kind: "bool" }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "url"; required?: boolean }
+  | { kind: "json"; max: number }
   | { kind: "list"; max: number; item: Record<string, PropSpec> };
 
 type SectionSpec = {
@@ -69,6 +71,14 @@ const COLUMNS = ["2", "3", "4"] as const;
 
 /** The catalogue of sections a merchant can place. Order here is the palette order. */
 export const SECTION_SPECS: Record<string, SectionSpec> = {
+  designCanvas: {
+    label: "Freeform canvas",
+    props: {
+      document: { kind: "json", max: 24000 },
+      label: { kind: "text", max: 60 },
+    },
+    defaults: { document: "{\\"version\\":1,\\"nodes\\":[]}", label: "Custom composition" },
+  },
   announcement: {
     label: "Announcement bar",
     props: {
@@ -339,6 +349,30 @@ function validateProp(spec: PropSpec, value: unknown, path: string, issues: Issu
         return undefined;
       }
       return text;
+    }
+    case "json": {
+      if (typeof value !== "string") {
+        issues.push({ path, message: "Expected a JSON design document." });
+        return undefined;
+      }
+      if (value.length > spec.max) {
+        issues.push({ path, message: `Use ${spec.max} characters or fewer.` });
+        return undefined;
+      }
+      try {
+        const parsed = JSON.parse(value);
+        const validated = validateFreeformDocument(parsed);
+        if (!validated.ok) {
+          for (const issue of validated.issues.slice(0, 8)) {
+            issues.push({ path: `${path}.${issue.path}`, message: issue.message });
+          }
+          return undefined;
+        }
+        return JSON.stringify(validated.document);
+      } catch {
+        issues.push({ path, message: "The design document is not valid JSON." });
+        return undefined;
+      }
     }
     case "color": {
       if (typeof value !== "string" || !HEX_RE.test(value.trim())) {
