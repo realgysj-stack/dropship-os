@@ -26,7 +26,7 @@ export type LayoutTheme = {
   /** Empty string means "use the store's saved theme colour". */
   accent: string;
   mode: "light" | "dark";
-  backgroundEffect: "none" | "creator-glow";
+  backgroundEffect: "none" | "creator-glow" | "ignacio-flame";
   font: "sans" | "serif" | "mono";
   radius: "sharp" | "soft" | "round";
   density: "compact" | "comfortable";
@@ -493,7 +493,7 @@ function validateTheme(raw: unknown, issues: Issues): LayoutTheme {
   }
   const choices = {
     mode: ["light", "dark"],
-    backgroundEffect: ["none", "creator-glow"],
+    backgroundEffect: ["none", "creator-glow", "ignacio-flame"],
     font: ["sans", "serif", "mono"],
     radius: ["sharp", "soft", "round"],
     density: ["compact", "comfortable"],
