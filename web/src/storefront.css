@@ -82,6 +82,24 @@
     var(--sf-bg);
 }
 
+.sf-bg-effect-ignacio-flame.sf-mode-dark {
+  --sf-bg: #160c1a;
+  background:
+    radial-gradient(ellipse 76% 48% at 72% 0%, rgba(255, 105, 20, 0.28), transparent 68%),
+    radial-gradient(ellipse 48% 32% at 12% 5%, rgba(151, 34, 111, 0.26), transparent 74%),
+    radial-gradient(ellipse 34% 28% at 94% 40%, rgba(255, 190, 52, 0.12), transparent 72%),
+    linear-gradient(128deg, rgba(81, 17, 70, 0.32), transparent 42%, rgba(255, 112, 28, 0.06)),
+    #160c1a;
+  background-attachment: fixed;
+}
+
+.sf-bg-effect-ignacio-flame.sf-mode-light {
+  background:
+    radial-gradient(ellipse 78% 38% at 72% 0%, rgba(255, 130, 31, 0.13), transparent 70%),
+    radial-gradient(ellipse 42% 30% at 12% 5%, rgba(151, 34, 111, 0.08), transparent 76%),
+    #fbf8f7;
+}
+
 .sf-font-sans {
   --sf-font-head: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
   --sf-font-body: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
