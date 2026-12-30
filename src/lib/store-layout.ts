@@ -364,7 +364,7 @@ function validateProp(spec: PropSpec, value: unknown, path: string, issues: Issu
         const validated = validateFreeformDocument(parsed);
         if (!validated.ok) {
           for (const issue of validated.issues.slice(0, 8)) {
-            issues.push({ path: `${path}.${issue.path}`, message: issue.message });
+            issues.push({ path: issue.path.startsWith("document.") ? `${path}.${issue.path.slice("document.".length)}` : path, message: issue.message });
           }
           return undefined;
         }
