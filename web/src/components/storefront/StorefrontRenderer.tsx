@@ -8,6 +8,7 @@ import { CategoriesSection } from "./sections/CategoriesSection";
 import { FaqSection } from "./sections/FaqSection";
 import { FeaturedSection } from "./sections/FeaturedSection";
 import { FooterSection } from "./sections/FooterSection";
+import { FreeformSection } from "./sections/FreeformSection";
 import { GallerySection } from "./sections/GallerySection";
 import { HeroSection } from "./sections/HeroSection";
 import { ImageBannerSection } from "./sections/ImageBannerSection";
@@ -207,6 +208,8 @@ function renderSection(section: LayoutSection, common: SectionCommon, controls?:
           placeholder={str(p.placeholder)}
         />
       );
+    case "designCanvas":
+      return <FreeformSection document={str(p.document, "{\\"version\\":1,\\"nodes\\":[]}")} />;
     case "footer":
       return (
         <FooterSection
