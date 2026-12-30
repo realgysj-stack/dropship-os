@@ -668,6 +668,11 @@ export const DEFAULT_LAYOUT_THEME: LayoutTheme = {
   font: "sans",
   radius: "soft",
   density: "comfortable",
+  contentWidth: "standard",
+  sectionSpacing: "balanced",
+  textScale: "normal",
+  contrast: "standard",
+  reduceMotion: false,
 };
 
 /**
