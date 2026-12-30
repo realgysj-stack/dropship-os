@@ -6043,7 +6043,9 @@ select.input {
 }
 
 .shop-hero .eyebrow {
-  color: color-mix(in srgb, var(--shop-accent) 70%, #ffffff);
+  /* 45/55 keeps AA contrast even when a shop's accent is near-black (the schema default),
+     where a 70/30 mix lands at ~2.5:1 on this hero. */
+  color: color-mix(in srgb, var(--shop-accent) 45%, #ffffff);
 }
 
 .shop-hero-name {

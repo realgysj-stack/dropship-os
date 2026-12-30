@@ -41,7 +41,6 @@ const REQUIRED: { name: FieldName; label: string }[] = [
   { name: "email", label: "Email" },
   { name: "line1", label: "Address" },
   { name: "city", label: "City" },
-  { name: "region", label: "State or region" },
   { name: "postal", label: "Postal code" },
   { name: "country", label: "Country" },
 ];
