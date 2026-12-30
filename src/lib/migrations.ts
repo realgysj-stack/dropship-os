@@ -61,6 +61,9 @@ export function migrate(database: Database.Database): void {
       throw new Error(`No master store and no store at slug "${MASTER_STORE_SLUG}"; cannot continue.`);
     }
   }
+  addColumn(database, "products", "owner_store_id", "INTEGER REFERENCES stores(id) ON DELETE CASCADE");
+  database.exec("CREATE INDEX IF NOT EXISTS idx_products_owner_store ON products(owner_store_id)");
+
   const masterId = (
     database.prepare("SELECT id FROM stores WHERE is_master = 1").get() as { id: number }
   ).id;
