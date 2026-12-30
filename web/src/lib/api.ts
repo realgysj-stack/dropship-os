@@ -26,15 +26,26 @@ export const CART_TOKEN_KEY = "dos_cart_token";
 
 const STORE_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
 
+const STORE_SLUG_KEY = "dos_store_slug";
+
 /**
  * The storefront the visitor is on, from `?store=`. The API resolves the store itself;
  * this only tells it which shop the request is for.
+ *
+ * The slug is remembered for the session: internal links do not carry the query string, and
+ * without this a shopper who clicked a product would silently fall back to the master store
+ * and a different cart.
  */
 export function currentStoreSlug(): string | null {
   if (typeof window === "undefined") return null;
   try {
     const slug = (new URLSearchParams(window.location.search).get("store") ?? "").trim().toLowerCase();
-    return STORE_SLUG_RE.test(slug) ? slug : null;
+    if (STORE_SLUG_RE.test(slug)) {
+      window.sessionStorage.setItem(STORE_SLUG_KEY, slug);
+      return slug;
+    }
+    const stored = (window.sessionStorage.getItem(STORE_SLUG_KEY) ?? "").trim().toLowerCase();
+    return STORE_SLUG_RE.test(stored) ? stored : null;
   } catch {
     return null;
   }

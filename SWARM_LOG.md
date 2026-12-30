@@ -293,6 +293,8 @@ No agent was given write access, and no test or build was weakened.
 | `OrderTimelineStep.at` was typed `string` while the API returns `null` for pending milestones | `web/src/lib/types.ts` | `string \| null` |
 | `CheckoutSuccess.cart` was typed non-null although checkout can return null | `web/src/lib/types.ts` | `Cart \| null` |
 | Boot-time dedupe collapsed live assistant conversations whose store had been deleted, though the unique index never saw them as duplicates | `src/lib/schema.ts` | dedupe skips rows with a null store |
+| Checkout sent country display names while the API accepts ISO codes only, so every checkout returned 400 (blocker) | `web/src/pages/Checkout.tsx` | select now posts ISO codes from the same list the server validates |
+| Losing `?store=` on an internal link dropped the shopper to the master store and a different cart | `web/src/lib/api.ts` | shop slug remembered for the session |
 | Welcome copy claimed the licence was paid and the shop open even when the lookup failed, and the copy-failure message pointed at an address the page never shows | `web/src/pages/Welcome.tsx` | separate failure lede and accurate fallback text |
 
 ### Limitations this wave did not remove

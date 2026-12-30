@@ -5,22 +5,20 @@ import { useCart } from "../lib/cart-context";
 import { money } from "../lib/format";
 import { EmptyState, Skeleton } from "../components/ui";
 
-const COUNTRIES = [
-  "United States",
-  "Canada",
-  "United Kingdom",
-  "Ireland",
-  "Germany",
-  "France",
-  "Netherlands",
-  "Spain",
-  "Italy",
-  "Sweden",
-  "Australia",
-  "New Zealand",
-  "Japan",
-  "Singapore",
-  "Other",
+/** ISO code plus label. The API accepts codes only, so the value sent must be the code. */
+const COUNTRIES: readonly (readonly [string, string])[] = [
+  ["US", "United States"],
+  ["GB", "United Kingdom"],
+  ["CA", "Canada"],
+  ["AU", "Australia"],
+  ["DE", "Germany"],
+  ["FR", "France"],
+  ["IT", "Italy"],
+  ["ES", "Spain"],
+  ["NL", "Netherlands"],
+  ["IE", "Ireland"],
+  ["JP", "Japan"],
+  ["IN", "India"],
 ];
 
 type FieldName = keyof CheckoutCustomer;
@@ -245,9 +243,9 @@ export function CheckoutPage() {
                   onChange={(event) => setField("country", event.target.value)}
                 >
                   <option value="">Select a country</option>
-                  {COUNTRIES.map((country) => (
-                    <option key={country} value={country}>
-                      {country}
+                  {COUNTRIES.map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
                     </option>
                   ))}
                 </select>
