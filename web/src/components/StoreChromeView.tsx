@@ -72,19 +72,25 @@ export function StoreChromeView({
   const style = { "--shop-accent": accent } as CSSProperties;
   const headerLinks = Array.isArray(chrome?.headerLinks) ? chrome.headerLinks : [];
   const footerLinks = Array.isArray(chrome?.footerLinks) ? chrome.footerLinks : [];
+  const showStoreName = chrome?.showStoreName === true;
+  const showCart = chrome?.showCart === true;
+  const showHeader = showStoreName || showCart || headerLinks.length > 0;
 
   return (
     <div id="top" className="store-chrome" data-mode={mode} style={style}>
+      {showHeader ? (
       <header className="shop-bar">
         <div className="shell shop-bar-inner">
-          <Link
-            to={`/${slug}`}
-            className="shop-bar-name"
-            aria-label={`${store.name}, home`}
-            onClick={(event) => stopPreviewNavigation(event, preview)}
-          >
-            {store.name}
-          </Link>
+          {showStoreName ? (
+            <Link
+              to={`/${slug}`}
+              className="shop-bar-name"
+              aria-label={`${store.name}, home`}
+              onClick={(event) => stopPreviewNavigation(event, preview)}
+            >
+              {store.name}
+            </Link>
+          ) : null}
 
           {headerLinks.length > 0 ? (
             <nav className="shop-bar-nav" aria-label="Main navigation">
@@ -101,7 +107,7 @@ export function StoreChromeView({
           ) : null}
 
           <div className="shop-bar-actions">
-            {chrome?.showCart !== false ? (
+            {showCart ? (
               <Link
                 to="/cart"
                 className="cart-link"
@@ -161,6 +167,7 @@ export function StoreChromeView({
           </nav>
         ) : null}
       </header>
+      ) : null}
 
       {children}
 
