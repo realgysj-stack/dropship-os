@@ -6,6 +6,7 @@ import { Canvas, type DeviceWidth } from "../components/studio/Canvas";
 import { Inspector } from "../components/studio/Inspector";
 import { Palette } from "../components/studio/Palette";
 import { BuildLab } from "../components/studio/BuildLab";
+import { DesignSettingsDialog } from "../components/studio/DesignSettingsDialog";
 import { useLayoutEditor } from "../components/studio/use-layout-editor";
 import { SECTION_BY_TYPE } from "../components/studio/section-catalogue";
 
@@ -140,6 +141,7 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
   const [device, setDevice] = useState<DeviceWidth>("desktop");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
   const [showClear, setShowClear] = useState(false);
+  const [showDesignSettings, setShowDesignSettings] = useState(false);
   const editorRef = useRef(editor);
   editorRef.current = editor;
 
@@ -262,10 +264,25 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
           </Link>
           <button
             type="button"
+            className="st-btn st-settings-trigger"
+            onClick={() => setShowDesignSettings(true)}
+            aria-label="Open design settings"
+            aria-expanded={showDesignSettings}
+            aria-controls="st-settings-panel"
+            title="Design settings"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" fill="none" stroke="currentColor" strokeWidth="1.6"/>
+              <path d="m19.2 13.4 1.2.9-1.2 2.1-1.5-.5a7.6 7.6 0 0 1-1.5.9l-.3 1.6h-2.4l-.4-1.6a7.6 7.6 0 0 1-1.5-.9l-1.5.5-1.2-2.1 1.2-.9a7.2 7.2 0 0 1 0-1.8l-1.2-.9 1.2-2.1 1.5.5a7.6 7.6 0 0 1 1.5-.9l.4-1.6h2.4l.3 1.6a7.6 7.6 0 0 1 1.5.9l1.5-.5 1.2 2.1-1.2.9a7.2 7.2 0 0 1 0 1.8Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" transform="translate(-1 -1)"/>
+            </svg>
+            <span>Settings</span>
+          </button>
+          <button
+            type="button"
             className="st-btn st-btn-primary"
             onClick={() => void onSave()}
-            disabled={save.status === "saving" || editor.layout.sections.length === 0}
-            title={editor.layout.sections.length === 0 ? "Add a section before saving" : undefined}
+            disabled={save.status === "saving" || !editor.dirty}
+            title={!editor.dirty ? "There are no unsaved changes" : "Save your storefront design"}
           >
             Save page
           </button>
@@ -306,6 +323,14 @@ function StudioWorkspace({ token, data }: { token: string; data: Loaded }) {
             </button>
           </div>
         </div>
+      ) : null}
+
+      {showDesignSettings ? (
+        <DesignSettingsDialog
+          editor={editor}
+          brandColor={data.store.themeColor}
+          onClose={() => setShowDesignSettings(false)}
+        />
       ) : null}
 
       <div className="st-body">
