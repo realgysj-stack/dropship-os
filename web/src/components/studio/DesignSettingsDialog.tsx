@@ -190,12 +190,17 @@ export function DesignSettingsDialog({
                   {PRESETS.map((preset) => {
                     const presetAccent = preset.id === "creator-glow" ? (brandColor || theme.accent || preset.accent) : preset.accent;
                     const presetTheme = preset.id === "creator-glow" ? { ...preset.theme, accent: brandColor || theme.accent || preset.accent } : preset.theme;
+                    const backgroundMatches = preset.id === "creator-glow"
+                      ? theme.backgroundEffect === "creator-glow"
+                      : preset.id === "ignacio-flame"
+                        ? theme.backgroundEffect === "ignacio-flame"
+                        : theme.backgroundEffect === "none";
                     return (
                     <button
                       type="button"
                       key={preset.id}
                       className="st-style-preset"
-                      aria-pressed={theme.accent === presetAccent && theme.mode === preset.theme.mode && theme.font === preset.theme.font && (preset.id !== "creator-glow" || (preset.id !== "creator-glow" || theme.backgroundEffect === "creator-glow") && (preset.id !== "ignacio-flame" || theme.backgroundEffect === "ignacio-flame"))}
+                      aria-pressed={theme.accent === presetAccent && theme.mode === preset.theme.mode && theme.font === preset.theme.font && backgroundMatches}
                       onClick={() => update(presetTheme)}
                     >
                       <span className={`st-style-preset-preview is-${preset.id}`}>
