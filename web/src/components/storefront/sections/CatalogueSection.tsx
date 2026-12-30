@@ -23,6 +23,7 @@ export function CatalogueSection({
   showSearch,
   showSort,
   columns,
+  channel,
   controls,
 }: CatalogueProps) {
   const searchId = useId();
@@ -47,7 +48,13 @@ export function CatalogueSection({
     body = (
       <>
         <p className="sf-empty">
-          {controls?.hasFilters ? "No products match your filters." : "No products on the shelf yet."}
+          {controls?.hasFilters
+            ? "No products match your filters."
+            : channel === "merch"
+              ? "No merch listed yet."
+              : channel === "dropshipping"
+                ? "No dropshipping products listed yet."
+                : "No products on the shelf yet."}
         </p>
         {controls?.hasFilters ? (
           <button type="button" className="sf-chip" onClick={controls.onClear}>
